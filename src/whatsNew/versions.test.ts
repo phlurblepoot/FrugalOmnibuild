@@ -28,6 +28,32 @@ describe('versions', () => {
   });
 });
 
+describe('the 4.9.0 tour', () => {
+  const tour = RELEASES.find(r => r.version === '4.9.0')!;
+
+  it('reaches both upgraders and people who already opened the release before the tour shipped', () => {
+    expect(releasesToShow(RELEASES, '4.8.1.4', '4.9.0')).toEqual([]);
+    expect(releasesToShow(RELEASES, '4.8.1.4', '4.9.0.1')).toEqual([tour]);
+    expect(releasesToShow(RELEASES, '4.9.0', '4.9.0.1')).toEqual([tour]);
+    expect(releasesToShow(RELEASES, '4.9.0.1', '4.9.0.1')).toEqual([]);
+  });
+
+  it('covers the six features and four fixes with pictures in the supported themes', () => {
+    expect(tour.pages.map(p => p.id)).toEqual([
+      'scan-pdf', 'purchase-orders', 'issue-types', 'sender-email', 'proposal-alternates', 'sync-change-orders', 'billing-and-revisions',
+    ]);
+    expect(tour.pages.at(-1)!.points).toHaveLength(4);
+    for (const page of tour.pages) {
+      expect(page.shots.length).toBeGreaterThan(0);
+      for (const shot of page.shots) {
+        const file = join('public', 'whats-new', tour.version, shot.file);
+        expect(existsSync(file), file).toBe(true);
+        if (shot.dark) expect(existsSync(file.replace('.webp', '-dark.webp')), file).toBe(true);
+      }
+    }
+  });
+});
+
 describe('the 4.7 pages', () => {
   const r = RELEASES.find(x => x.version === '4.7')!;
 

@@ -32,6 +32,13 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.9.0.1',
+    date: 'December 23, 2026',
+    changes: [
+      'The What’s new tour covers the 4.9.0 features and fixes. Reopen it here to see the examples again.',
+    ],
+  },
+  {
     version: '4.9.0',
     date: 'December 23, 2026',
     changes: [

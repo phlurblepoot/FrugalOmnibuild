@@ -6,8 +6,11 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import type { DemoManifest } from './demo-data';
 import { open, readManifest, settle, signIn } from './shot';
+import { captureField } from './tourField';
+import { captureScanner } from './tourScanner';
+import { seedProjectWithSupersededRevision } from '../fixtures/seed';
 
-// The pictures in the "What's new" popup for 4.7, 4.8 and 4.8.1.4 (src/whatsNew/releases.ts),
+// The pictures in the "What's new" popup (src/whatsNew/releases.ts),
 // taken in the demo company, light and dark, and saved as WebP in
 // public/whats-new/<version>/. Each sketch is drawn here with the editor's own
 // tools; the drawing sheet and the issue report are rendered from the PDFs
@@ -612,3 +615,69 @@ test('4.8.1.4 canvas: Shift+click segments, then paste (light, then dark)', asyn
   await settle(page);
   await save(page, 'paste', 'light', appArea(page), OUT_4814);
 });
+
+// 4.9.0 — follow a partial delivery, then prepare a proposal and check billing.
+const OUT_49 = join('public', 'whats-new', '4.9.0');
+for (const theme of THEMES) {
+  test(`4.9.0 field records (${theme})`, async ({ page }) => {
+    mkdirSync(OUT_49, { recursive: true });
+    await signIn(page, m, theme);
+    const capture = (name: string, clip: { x: number; y: number; width: number; height: number }) =>
+      save(page, name, theme, clip, OUT_49);
+    await captureScanner(page, capture);
+    await captureField(page, m.projects.dental, capture);
+  });
+
+  test(`4.9.0 proposals and email (${theme})`, async ({ page }) => {
+    mkdirSync(OUT_49, { recursive: true });
+    await signIn(page, m, theme);
+    await page.goto('/dashboard');
+    const token = await page.evaluate(() => localStorage.getItem('token'));
+    const headers = { Authorization: 'Bearer ' + token };
+    const project = m.projects.residence;
+    const proposal = await (await page.request.post('/api/projects/' + project + '/proposals', { headers, data: {} })).json();
+    const res = await page.request.put('/api/proposals/' + proposal.id, { headers, data: {
+      version: proposal.version, title: 'Exterior finish options', showGrandTotal: true,
+      lines: [
+        { kind: 'manual', description: 'Fine sand finish', amountCents: 185000, isAlternate: true },
+        { kind: 'manual', description: 'Smooth trowel finish', amountCents: 245000, isAlternate: true },
+      ],
+    } });
+    expect(res.ok()).toBeTruthy();
+    await page.setViewportSize({ width: 1040, height: 1000 });
+    await open(page, '/project/' + project + '/proposal/' + proposal.id);
+    const pricing = page.getByTestId('pricing-lines');
+    await expect(pricing).toContainText('Grand total hidden for alternates only');
+    const card = (await pricing.boundingBox())!;
+    const width = card.width + 24;
+    await save(page, 'alternates', theme, { x: card.x - 12, y: card.y - 12, width, height: width * 5 / 8 }, OUT_49);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId('proposal-send').click();
+    const composer = page.getByTestId('mail-composer');
+    await expect(composer.getByLabel('Document shows email:')).toHaveValue('dana@example.com');
+    await settle(page);
+    const box = (await page.getByRole('dialog').boundingBox())!;
+    await save(page, 'sender', theme, { ...box, height: box.width * 5 / 8 }, OUT_49);
+  });
+
+  test(`4.9.0 billing and revisions (${theme})`, async ({ page }) => {
+    mkdirSync(OUT_49, { recursive: true });
+    await signIn(page, m, theme);
+    await page.setViewportSize({ width: 1440, height: 1360 });
+    await open(page, '/project/' + m.projects.dental + '/billing?tab=sov');
+    const section = page.getByTestId('sov-co-section');
+    await expect(section).toContainText('Additional soffit');
+    const table = (await section.boundingBox())!;
+    const chip = (await page.getByTestId('sov-lock-chip').boundingBox())!;
+    await save(page, 'sync', theme, { x: table.x - 10, y: chip.y - 28, width: table.width + 20, height: (table.width + 20) * 5 / 8 }, OUT_49);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const token = await page.evaluate(() => localStorage.getItem('token')!);
+    const revisions = await seedProjectWithSupersededRevision(page.request, token);
+    await open(page, '/project/' + revisions.projectId + '/takeoff');
+    await page.getByRole('button', { name: 'Manage plan sets' }).click();
+    const sets = page.getByRole('dialog', { name: 'Manage plan sets' });
+    await expect(sets).toContainText('Rev 2');
+    await settle(page);
+    await save(page, 'revisions', theme, { x: 360, y: 225, width: 720, height: 450 }, OUT_49);
+  });
+}

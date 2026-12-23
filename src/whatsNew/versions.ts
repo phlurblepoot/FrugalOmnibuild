@@ -19,8 +19,12 @@ export const compareVersions = (a: string, b: string): number => {
   return 0;
 };
 
-/** The releases to show, newest first: after `lastSeen` (or 4.6.0 when none is saved), up to `current`. */
-export const releasesToShow = <R extends { version: string }>(releases: R[], lastSeen: string | null, current: string): R[] =>
+/** A tour can ship after the features it describes. Use its publication version
+ *  for the seen check, keeping the feature version on the pages and pictures. */
+export const releasesToShow = <R extends { version: string; publishedIn?: string }>(releases: R[], lastSeen: string | null, current: string): R[] =>
   releases
-    .filter(r => compareVersions(r.version, lastSeen ?? UNTRACKED_VERSION) > 0 && compareVersions(r.version, current) <= 0)
+    .filter(r => {
+      const published = r.publishedIn ?? r.version;
+      return compareVersions(published, lastSeen ?? UNTRACKED_VERSION) > 0 && compareVersions(published, current) <= 0;
+    })
     .sort((a, b) => compareVersions(b.version, a.version));

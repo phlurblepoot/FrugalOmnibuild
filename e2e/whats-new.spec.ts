@@ -32,7 +32,10 @@ const seen = async (request: APIRequestContext, token: string) =>
 const BY_NEWEST = [...RELEASES].sort((a, b) => compareVersions(b.version, a.version));
 const NEWEST = BY_NEWEST[0];
 /** A version that has seen every release older than `r`, but not `r`. */
-const justBefore = (r: WhatsNewRelease) => BY_NEWEST[BY_NEWEST.indexOf(r) + 1]?.version ?? '4.6.9.7';
+const justBefore = (r: WhatsNewRelease) => {
+  const previous = BY_NEWEST[BY_NEWEST.indexOf(r) + 1];
+  return previous?.publishedIn ?? previous?.version ?? '4.6.9.7';
+};
 const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 test('someone who saw every tour but the newest gets it once: page through it, jump around, Done saves it', async ({ page, request, apiToken }) => {
@@ -60,12 +63,13 @@ test('someone who saw every tour but the newest gets it once: page through it, j
     await page.getByRole('button', { name: 'Page 3' }).click();
     await expect(page.getByRole('heading', { name: second.title })).toBeVisible();
   }
-  await expect(page.getByTestId('whats-new-skip')).toHaveCount(0);
+  await expect(page.getByTestId('whats-new-skip')).toHaveCount(NEWEST.pages.length > 2 ? 1 : 0);
 
   // Done (from the last page): it closes, this version is saved for this
   // person, and it does not come back.
   await page.getByRole('button', { name: `Page ${NEWEST.pages.length + 1}` }).click();
   await expect(page.getByRole('heading', { name: NEWEST.pages.at(-1)!.title })).toBeVisible();
+  await expect(page.getByTestId('whats-new-skip')).toHaveCount(0);
   await page.getByTestId('whats-new-next').click();
   await expect(popup).toBeHidden();
   await expect.poll(() => seen(request, me.token)).toBe(APP_VERSION);
@@ -80,6 +84,33 @@ test('someone who saw every tour but the newest gets it once: page through it, j
   await expect(page.getByRole('heading', { name: NEWEST.intro.title })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
+});
+
+test('someone who already used 4.9.0 sees its new tour once, including the dark pictures on a phone', async ({ page, request, apiToken }) => {
+  const release = RELEASES.find(r => r.version === '4.9.0')!;
+  const me = await asUser(page, request, apiToken.token, release.version);
+  const prefs = await request.put('/api/user-preferences', {
+    headers: { Authorization: 'Bearer ' + me.token }, data: { 'theme-mode': 'dark', 'theme-motion': 'reduced' },
+  });
+  expect(prefs.ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard');
+  const popup = page.getByTestId('whats-new');
+  await popup.getByRole('button', { name: release.pages[0].title }).click();
+  for (const item of release.pages) {
+    await expect(popup.getByRole('heading', { name: item.title })).toBeVisible();
+    for (const shot of item.shots) {
+      const image = popup.getByRole('img', { name: shot.caption });
+      await expect(image).toHaveAttribute('src', '/whats-new/4.9.0/' + (shot.dark ? shot.file.replace('.webp', '-dark.webp') : shot.file));
+      await expect.poll(() => image.evaluate(i => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
+    await expect(page.getByTestId('whats-new-next')).toBeInViewport();
+    await page.getByTestId('whats-new-next').click();
+  }
+  await expect(popup).toBeHidden();
+  await expect.poll(() => seen(request, me.token)).toBe(APP_VERSION);
+  await page.reload();
+  await expect(page.getByTestId('whats-new')).toHaveCount(0);
 });
 
 test('someone last on 4.6.9.7 gets every tour since, together', async ({ page, request, apiToken }) => {

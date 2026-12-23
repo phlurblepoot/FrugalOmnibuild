@@ -35,11 +35,88 @@ export interface WhatsNewPage {
 export interface WhatsNewRelease {
   /** The version these changes arrived in (4.7 covers everything since 4.6). */
   version: string;
+  /** Set when the tour first appeared in a later build. */
+  publishedIn?: string;
   intro: { title: string; body: string };
   pages: WhatsNewPage[];
 }
 
 export const RELEASES: WhatsNewRelease[] = [
+  {
+    version: '4.9.0',
+    publishedIn: '4.9.0.1',
+    intro: {
+      title: 'From the delivery ticket to the invoice',
+      body: 'Scan paperwork with your phone, track what’s still on order and record what happened on site. Choose a topic below or start the full tour.',
+    },
+    pages: [
+      {
+        id: 'scan-pdf', kind: 'new', area: 'On site', title: 'Scan paperwork into one PDF',
+        body: 'In Documents, tap Scan PDF › Take photo. Keep all four corners in view for automatic cropping.',
+        points: [
+          'Adjust the corners and tap Use page.',
+          'Add, rotate or reorder pages, then upload one PDF.',
+        ],
+        shots: [{ file: 'scanner.webp', dark: true, caption: 'Check the four corners before saving a delivery ticket.' }],
+        action: { label: 'Open Documents', to: '/documents' },
+      },
+      {
+        id: 'purchase-orders', kind: 'new', area: 'On site', title: 'Track material orders and deliveries',
+        body: 'Admins can open Purchase Orders in a project, enter materials and prices, then email the order to the supplier.',
+        points: [
+          'Add a delivery ticket each time materials arrive. Attach a photo or a scanned PDF.',
+          'Record supplier invoices against the same lines to compare quantities ordered, delivered, still due and invoiced.',
+        ],
+        shots: [{ file: 'orders.webp', dark: true, caption: 'Of 20 panels ordered, 8 have arrived and 12 are still due.' }],
+      },
+      {
+        id: 'issue-types', kind: 'new', area: 'On site', title: 'Document delays, damage and disputes',
+        body: 'When you add an Issue, choose from 19 types, including delays, disputes, maintenance, damage and safety incidents.',
+        points: [
+          'Record the date and location. Add photos and notes about the impact and who you notified.',
+          'Filter the list by issue type. The report PDF includes the type, date and location.',
+        ],
+        shots: [{ file: 'issues.webp', dark: true, caption: 'A delay at the north loading dock, with the time and who was notified.' }],
+      },
+      {
+        id: 'sender-email', kind: 'improved', area: 'Documents and billing', title: 'Use your connected email address',
+        body: 'Documents and outgoing mail now use your default account in Settings › Mail.',
+        points: [
+          'Switch senders in the From menu.',
+          'Choose a separate contact address under “Document shows email”.',
+        ],
+        shots: [{ file: 'sender.webp', dark: true, caption: 'The proposal and the message both use Dana’s address.' }],
+        action: { label: 'Open mail settings', to: '/settings?tab=mail' },
+      },
+      {
+        id: 'proposal-alternates', kind: 'improved', area: 'Documents and billing', title: 'Show options without a grand total',
+        body: 'Mark every price line as an alternate and the proposal PDF lists each option at its own price, without a grand total.',
+        points: [
+          'If you include base work, the grand total counts only those base lines. Alternates stay separate.',
+        ],
+        shots: [{ file: 'alternates.webp', dark: true, caption: 'Both finishes are marked as alternates, so the grand total is hidden.' }],
+      },
+      {
+        id: 'sync-change-orders', kind: 'improved', area: 'Documents and billing', title: 'Update a change order on the SOV',
+        body: 'After you change the amount of an approved change order, open Billing › Schedule of Values and choose Sync approved change orders again.',
+        points: [
+          'The existing line updates in place. Your recorded progress stays on that line.',
+          'Syncing can recalculate earlier pay applications, even on a finalized schedule.',
+        ],
+        shots: [{ file: 'sync.webp', dark: true, caption: 'The approved change order appears once, even after you sync again.' }],
+      },
+      {
+        id: 'billing-and-revisions', kind: 'fixed', area: 'Fixes', title: 'Billing details and plan revisions',
+        points: [
+          'Saving a drawing in one tab preserves billing details saved in another.',
+          'AIA fields you clear stay blank after you save and reload.',
+          'Dated plan sets take priority over undated sets when choosing the current sheet.',
+          'Moving a page within a set preserves its takeoffs if it becomes a read-only revision.',
+        ],
+        shots: [{ file: 'revisions.webp', dark: true, caption: 'Manage plan sets shows the latest revision first.' }],
+      },
+    ],
+  },
   {
     version: '4.8.1.4',
     intro: {
