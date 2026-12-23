@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -23,11 +23,16 @@ describe('createClaudeCredentialStore', () => {
 
   it('seals a subscription token: the file never holds it, and resolve hands it to the SDK as CLAUDE_CODE_OAUTH_TOKEN', () => {
     const s = mk();
+    const chmod = vi.spyOn(fs, 'chmodSync');
+    onTestFinished(() => chmod.mockRestore());
     s.setSecret('token', `  ${TOKEN}\n`);
-    const raw = fs.readFileSync(path.join(dir, 'claude-ai.json'), 'utf8');
+    const file = path.join(dir, 'claude-ai.json');
+    const raw = fs.readFileSync(file, 'utf8');
     expect(raw).not.toContain(TOKEN);
     expect(raw).not.toContain('xxxxxxxx');
-    expect((fs.statSync(path.join(dir, 'claude-ai.json')).mode & 0o777).toString(8)).toBe('600');
+    // Windows reports only the read-only flag, not POSIX permission bits.
+    expect(chmod).toHaveBeenCalledWith(file, 0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     expect(s.resolve()).toEqual({ source: 'token', env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } });
     expect(s.summary()).toMatchObject({ connected: true, source: 'token', last4: 'WXYZ' });
     expect(JSON.stringify(s.summary())).not.toContain(TOKEN);

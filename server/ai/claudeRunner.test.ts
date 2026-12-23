@@ -1,5 +1,8 @@
 // The Claude runner with the Agent SDK mocked out: these tests never call Claude.
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import type { SDKMessage, SDKUserMessage, Options } from '@anthropic-ai/claude-agent-sdk';
 import { createClaudeRunner, classifyClaudeError, imageMediaType, type QueryFn } from './claudeRunner';
 import type { ClaudeCredentialStore, ClaudeCredential } from './claudeCredentials';
@@ -10,10 +13,12 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ft-claude-test-'));
+afterAll(() => fs.rmSync(configDir, { recursive: true, force: true }));
 
 function store(cred: ClaudeCredential | null = { source: 'token', env: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-secret' } }): ClaudeCredentialStore {
   return {
-    configDir: '/tmp/ft-claude-test',
+    configDir,
     resolve: () => cred,
     summary: () => ({ connected: !!cred, source: cred?.source ?? null, last4: null, connectedAt: null, model: 'claude-sonnet-5-5' }),
     setSecret: () => {}, clearSecret: () => {},
@@ -59,11 +64,11 @@ describe('createClaudeRunner', () => {
     expect(prompt).toContain('Number at the foot of the right strip.');
     expect(prompt).toContain('A-101 First Floor Plan');
     expect(options).toMatchObject({
-      model: 'claude-sonnet-5-5', tools: [], settingSources: [], maxTurns: 1, persistSession: false, cwd: '/tmp/ft-claude-test/work',
+      model: 'claude-sonnet-5-5', tools: [], settingSources: [], maxTurns: 1, persistSession: false, cwd: path.join(configDir, 'work'),
     });
     expect(typeof options.systemPrompt).toBe('string');
     // Only the chosen credential reaches the subprocess.
-    expect(options.env).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-secret', CLAUDE_CONFIG_DIR: '/tmp/ft-claude-test', PATH: '/bin' });
+    expect(options.env).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-secret', CLAUDE_CONFIG_DIR: configDir, PATH: '/bin' });
     expect(options.env).not.toHaveProperty('ANTHROPIC_API_KEY');
     // The server's own secrets never reach the Claude process.
     expect(options.env).not.toHaveProperty('MAIL_SECRET_KEY');

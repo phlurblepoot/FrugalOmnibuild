@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -50,15 +50,28 @@ describe('snapshot zip', () => {
       files, counts: { files: files.length, bytes: 600 }, warnings: [] };
     await a.writeSnapshot('20260912-000000', { dbPath, mailKeyPath: null, manifest });
 
-    // Sampled every event-loop turn for the whole zip: the eager version spikes
-    // to one descriptor per object, the lazy one stays flat.
-    let peak = 0;
-    const sampler = setInterval(() => { peak = Math.max(peak, fs.readdirSync('/proc/self/fd').length); }, 1);
+    // Count concurrent file streams everywhere. On Linux also sample all
+    // process descriptors, including any opened outside a ReadStream.
+    const streams = vi.spyOn(fs.ReadStream.prototype, 'emit');
+    let peakFds = 0;
+    const sampler = process.platform === 'linux' && fs.existsSync('/proc/self/fd')
+      ? setInterval(() => { peakFds = Math.max(peakFds, fs.readdirSync('/proc/self/fd').length); }, 1)
+      : undefined;
     const zipPath = path.join(tmp(), 'many.zip');
-    try { await streamSnapshotZip(a, '20260912-000000', fs.createWriteStream(zipPath)); }
-    finally { clearInterval(sampler); }
-
-    expect(peak).toBeLessThan(50);
+    try {
+      await streamSnapshotZip(a, '20260912-000000', fs.createWriteStream(zipPath));
+      let opened = 0, active = 0, peak = 0;
+      for (const [event] of streams.mock.calls) {
+        if (event === 'open') { opened++; peak = Math.max(peak, ++active); }
+        if (event === 'close') active--;
+      }
+      expect(opened).toBeGreaterThanOrEqual(files.length);
+      expect(peak).toBeLessThan(50);
+      if (sampler) expect(peakFds).toBeLessThan(50);
+    } finally {
+      clearInterval(sampler);
+      streams.mockRestore();
+    }
     const bRoot = tmp();
     await unpackSnapshotZip(zipPath, bRoot);
     const b = new LocalStore(bRoot);
