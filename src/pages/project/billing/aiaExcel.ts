@@ -43,7 +43,7 @@ export interface AiaTemplateMapping {
   g702Sheet: string; // worksheet name (or '1' / '' for the first sheet)
   cells: {
     ownerName?: string; ownerAddress?: string; projectName?: string;
-    contractorName?: string; architectName?: string; contractFor?: string;
+    contractorName?: string; contractorEmail?: string; architectName?: string; contractFor?: string;
     applicationNo?: string; periodTo?: string; applicationDate?: string;
     contractDate?: string; ownerProjectNumber?: string; architectProjectNumber?: string;
     retainageWorkPct?: string; retainageStoredPct?: string;
@@ -236,6 +236,10 @@ function buildG703(wb: ExcelJS.Workbook, ctx: AiaExportCtx): G703Anchors {
   setCell(ws, 'H4', 'Period From:', { bold: true });
   setCell(ws, 'I4', { formula: "'G702'!H5" });
 
+  if (ctx.company.email) {
+    ws.mergeCells('A5:B5');
+    setCell(ws, 'A5', ctx.company.email, { size: 9 }).alignment = { shrinkToFit: true };
+  }
   setCell(ws, 'H5', 'Period To:', { bold: true });
   setCell(ws, 'I5', { formula: "'G702'!H6" });
 
@@ -406,6 +410,10 @@ function buildG702(ws: ExcelJS.Worksheet, ctx: AiaExportCtx, g: G703Anchors): vo
   setCell(ws, 'G7', 'TERMS:', { bold: true });
   setCell(ws, 'B8', coAddr1, {});
   setCell(ws, 'B9', coAddr2, {});
+  if (ctx.company.email) {
+    ws.mergeCells('B10:D10');
+    setCell(ws, 'B10', ctx.company.email, { size: 9 }).alignment = { shrinkToFit: true };
+  }
 
   setCell(ws, 'A11', "CONTRACTOR'S APPLICATION FOR PAYMENT", { bold: true });
   setCell(ws, 'E12', 'The present status of the account for this Contract is as follows:', { size: 9 });
@@ -566,6 +574,7 @@ export async function buildAiaWorkbookFromTemplate(
   setMapped(g702ws, c.ownerAddress, a.ownerAddress ?? '');
   setMapped(g702ws, c.projectName, ctx.projectName);
   setMapped(g702ws, c.contractorName, ctx.company.name ?? '');
+  setMapped(g702ws, c.contractorEmail, ctx.company.email ?? '');
   setMapped(g702ws, c.architectName, a.architectName ?? '');
   setMapped(g702ws, c.contractFor, a.contractFor ?? '');
   setMapped(g702ws, c.applicationNo, app.number > 0 ? app.number : '');

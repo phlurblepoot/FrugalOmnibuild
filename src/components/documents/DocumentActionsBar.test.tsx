@@ -7,7 +7,7 @@ import { DocumentActionsBar, DocumentActionsBarProps } from './DocumentActionsBa
 
 const h = vi.hoisted(() => ({
   state: {
-    file: null as null | { id: string; name: string | null; mime: string; size: number; createdAt: number; versionNumber: number; versionOrigin?: string | null },
+    file: null as null | { id: string; name: string | null; mime: string; size: number; createdAt: number; versionNumber: number; versionOrigin?: string | null; headerEmail?: string | null },
     upToDate: null as boolean | null,
     loading: false,
     refresh: vi.fn(async () => {}),
@@ -219,6 +219,32 @@ describe('DocumentActionsBar — generate', () => {
 });
 
 describe('DocumentActionsBar — send', () => {
+  it('keeps an edited document with a signature even when a sender address is available', async () => {
+    h.state.file = { ...FILE, versionOrigin: 'editor', headerEmail: null };
+    h.state.upToDate = true;
+    h.accounts = [{ id: 'a', status: 'ok', isDefault: 1, emailAddress: 'me@example.com' }];
+    renderBar({ send: sendProp() });
+    fireEvent.click(screen.getByTestId('doc-send'));
+    fireEvent.click(screen.getByTestId('composer-send'));
+    await waitFor(() => expect(sendFn).toHaveBeenCalledWith(FILE.id, SEND_REQUEST));
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('uses the selected From address on the document and remembers the printed address for reuse', async () => {
+    h.accounts = [
+      { id: 'me', isDefault: 1, status: 'ok', emailAddress: 'me@example.com' },
+      { id: 'shop', isDefault: 0, status: 'ok', emailAddress: 'shop@example.com' },
+    ];
+    h.sendReq = { ...SEND_REQUEST, accountId: 'shop' };
+    h.state.file = { ...FILE, headerEmail: 'me@example.com' };
+    h.state.upToDate = true;
+    renderBar({ send: sendProp() });
+    fireEvent.click(screen.getByTestId('doc-send'));
+    fireEvent.click(screen.getByTestId('composer-send'));
+    await waitFor(() => expect(build).toHaveBeenCalledWith({ headerEmail: 'shop@example.com' }));
+    expect(persistGeneratedDocument).toHaveBeenCalledWith(expect.any(Blob), expect.objectContaining({ headerEmail: 'shop@example.com' }));
+  });
+
   it('reuses an up-to-date file instead of rebuilding', async () => {
     h.state.file = FILE;
     h.state.upToDate = true;

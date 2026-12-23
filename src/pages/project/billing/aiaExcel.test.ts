@@ -89,6 +89,12 @@ const formulaOf = (cell: unknown): string | undefined =>
     : undefined;
 
 describe('buildAiaWorkbook', () => {
+  it('prints the contact email in the company blocks of both forms', async () => {
+    const wb = await buildAiaWorkbook(ctx);
+    expect(wb.getWorksheet('G702')!.getCell('B10').value).toBe(ctx.company.email);
+    expect(wb.getWorksheet('G703')!.getCell('A5').value).toBe(ctx.company.email);
+  });
+
   it('creates a workbook with sheets G702 then G703 (G702 first)', async () => {
     const wb = await buildAiaWorkbook(ctx);
     expect(wb.getWorksheet('G702')).toBeDefined();

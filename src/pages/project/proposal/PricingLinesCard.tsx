@@ -239,9 +239,9 @@ export const PricingLinesCard: React.FC<{
         title="Pricing"
         actions={
           <Checkbox
-            label="Show grand total"
-            checked={showGrandTotal}
-            disabled={readOnly}
+            label={totals.alternatesOnly ? 'Grand total hidden for alternates only' : 'Show grand total'}
+            checked={showGrandTotal && !totals.alternatesOnly}
+            disabled={readOnly || totals.alternatesOnly}
             onChange={e => onShowGrandTotalChange(e.target.checked)}
           />
         }
@@ -322,7 +322,7 @@ export const PricingLinesCard: React.FC<{
 
         <div className="flex flex-wrap justify-end gap-6 border-t border-edge pt-3 text-sm">
           {totals.alternateCents > 0 && <span className="text-ink-faint">Alternates: {money(totals.alternateCents)}</span>}
-          <span className="font-semibold text-ink" data-testid="pricing-total">Total: {money(totals.totalCents)}</span>
+          {!totals.alternatesOnly && <span className="font-semibold text-ink" data-testid="pricing-total">Total: {money(totals.totalCents)}</span>}
         </div>
       </CardBody>
     </Card>

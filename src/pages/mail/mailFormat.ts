@@ -52,6 +52,7 @@ const ITEM_TYPE_LABELS: Record<ItemType, string> = {
   invoice: 'Invoice',
   changeOrder: 'Change Order',
   lienRelease: 'Lien Release',
+  purchaseOrder: 'Purchase Order',
   payApp: 'Pay App',
   issue: 'Issue',
   rfi: 'RFI',

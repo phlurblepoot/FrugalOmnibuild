@@ -107,7 +107,7 @@ export const ProposalEditor: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {progress && <span className="text-sm text-ink-faint" data-testid="proposal-progress">{progress}</span>}
-          {totals && <span className="mr-1 text-sm font-semibold text-ink">{formatCurrency(totals.totalCents / 100)}</span>}
+          {totals && !totals.alternatesOnly && <span className="mr-1 text-sm font-semibold text-ink">{formatCurrency(totals.totalCents / 100)}</span>}
           {!readOnly && (
             <Button onClick={save} disabled={saving || !dirty} data-testid="btn-save-proposal">
               <Save size={16} />{saving ? 'Saving…' : 'Save'}
@@ -144,7 +144,7 @@ export const ProposalEditor: React.FC = () => {
                   defaultSubject: project.email?.subject ? `Re: ${project.email.subject}` : `Proposal — ${project.name}`,
                   defaultBody: "Please find our proposal attached. Don't hesitate to reach out with any questions.",
                   headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-                  defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+                  defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
                 },
                 sendFn: async (fileId, req) => {
                   let result;

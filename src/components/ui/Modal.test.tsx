@@ -151,6 +151,25 @@ describe('Modal', () => {
 
     const settle = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
 
+    it('closes only the foreground scanner on Escape and leaves the parent form open', async () => {
+      const outer = vi.fn(), inner = vi.fn();
+      const dialogs = (scan: boolean) => (
+        <>
+          <Modal open onClose={outer} title="Delivery ticket">Unsaved ticket</Modal>
+          <Modal open={scan} onClose={inner} title="Scan to PDF">Page</Modal>
+        </>
+      );
+      const { rerender } = render(dialogs(true));
+      await settle();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(inner).toHaveBeenCalledTimes(1);
+      expect(outer).not.toHaveBeenCalled();
+      rerender(dialogs(false));
+      await settle();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(outer).toHaveBeenCalledTimes(1);
+    });
+
     it('lets Tab move inside the inner modal without the outer one stealing focus', async () => {
       render(<Nested inner />);
       await settle();

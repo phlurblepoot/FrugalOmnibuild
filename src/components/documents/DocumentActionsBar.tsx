@@ -13,14 +13,15 @@
 //    version and the old ones stay in its history (ONLYOFFICE decision
 //    2026-09-25; unwanted versions are deleted from the Documents page).
 //  - Send reuses the stored file only when it is genuinely current, no save was
-//    needed on the way in, AND the header email wasn't overridden in the
-//    composer; anything else rebuilds, so the recipient always gets bytes that
-//    match the record.
+//    needed on the way in, and the letterhead address matches. Keep deliberate
+//    Document Editor changes (e.g. signatures) unless the user asks to restamp.
 //  - A record with no change clock (staleness="unknown") never claims to be
 //    current, so Send always rebuilds rather than mailing a stale file.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, FileText, Mail } from 'lucide-react';
 import { fetchFileBlob, persistGeneratedDocument } from '../../utils/store';
+import { getDefaultSenderEmail } from '../../utils/defaultSenderEmail';
+import { pickSendableAccount } from '../../../shared/mailSender';
 import { useGeneratedDocument } from '../../hooks/useGeneratedDocument';
 import { useItemThreadLinks } from '../../hooks/useItemThreadLinks';
 import { useReplyFlags } from '../../hooks/useReplyFlags';
@@ -113,10 +114,9 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
 
   const [busy, setBusy] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
-  // Which address the LETTERHEAD shows — not who the mail is from. It lived in
-  // the old composer; the shared mail composer has no idea about documents, so
-  // the bar owns it and renders it through `extraHeader`.
-  const [headerEmail, setHeaderEmail] = useState('');
+  // Keep explicit letterhead choices independent from subsequent From changes.
+  const [selectedFrom, setSelectedFrom] = useState('');
+  const [headerOverride, setHeaderOverride] = useState('');
 
   // "Has this been emailed before?" — the chip beside the freshness pill, and
   // the thread the composer offers to reply into.
@@ -128,6 +128,8 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
   // against this user's accounts itself, so a bar with no Send button asks for
   // no account list at all.
   const { accounts } = useMailAccounts({ enabled: !!send });
+  const defaultHeader = pickSendableAccount(accounts)?.emailAddress || send?.composer.defaultHeaderEmail || '';
+  const headerEmail = headerOverride || selectedFrom || defaultHeader;
   const threads = useItemThreadLinks(itemType, source.sourceId);
 
   // "The linked thread got a reply nobody has acted on yet" — spec Goal 4.
@@ -148,7 +150,9 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
   const btnSize = size === 'sm' ? 'sm' : 'md';
   const p = testIdPrefix;
 
-  const buildAndPersist = async (headerEmail?: string): Promise<string> => {
+  const buildAndPersist = async (chosenEmail?: string): Promise<string> => {
+    // Generate can be pressed before either list of accounts has loaded.
+    const headerEmail = chosenEmail || defaultHeader || await getDefaultSenderEmail();
     const blob = await build(headerEmail ? { headerEmail } : {});
     const { fileId } = await persistGeneratedDocument(blob, {
       projectId,
@@ -156,6 +160,7 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
       name: fileName,
       sourceType: source.sourceType,
       sourceId: source.sourceId,
+      ...(headerEmail ? { headerEmail } : {}),
     });
     // The bytes are stored by this point. If the editor's own bookkeeping
     // (proposal fileId, a parent refresh) then fails, saying "failed to
@@ -240,12 +245,12 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
       toast('Save failed — nothing sent', { type: 'error' });
       throw new DocumentGenerationCancelled();
     }
-    // Picking a different "document shows email" in the composer changes the
-    // document itself, so a stored copy can't be reused even if it's current.
-    const headerOverride =
-      headerEmail && headerEmail !== send.composer.defaultHeaderEmail ? headerEmail : undefined;
-
-    const reusable = !!file && upToDate && !wasDirty && staleness !== 'unknown' && !headerOverride;
+    const chosenEmail = headerOverride || accounts.find(a => a.id === req.accountId)?.emailAddress || headerEmail;
+    // Documents are shared across users. A current invoice may still carry
+    // another user's contact (or predate saved header metadata altogether).
+    const keepEdited = file?.versionOrigin === 'editor' && !headerOverride;
+    const contactMatches = !chosenEmail || file?.headerEmail === chosenEmail;
+    const reusable = !!file && upToDate && !wasDirty && staleness !== 'unknown' && (keepEdited || contactMatches);
 
     let fileId: string;
     if (reusable && file) {
@@ -253,7 +258,7 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
     } else {
       set(setBusy, `Generating ${word}…`);
       try {
-        fileId = await buildAndPersist(headerOverride);
+        fileId = await buildAndPersist(chosenEmail);
       } catch (e) {
         // The composer shows whatever this rejects with, so it has to be a
         // sentence a sender can act on — a renderer's internal message
@@ -284,13 +289,17 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
   // The letterhead's "from" address. The shared composer knows nothing about
   // documents, so the bar renders this select into its `extraHeader` slot and
   // keeps reading the choice from its own state.
-  const headerOptions = send?.composer.headerEmailOptions ?? [];
+  const headerOptions = [...(send?.composer.headerEmailOptions ?? [])];
+  const fromAddress = selectedFrom || defaultHeader;
+  if (fromAddress && !headerOptions.some(o => o.value === fromAddress)) {
+    headerOptions.unshift({ label: `From (${fromAddress})`, value: fromAddress });
+  }
   const headerSelect = headerOptions.length > 0 ? (
     <label className="flex flex-wrap items-center gap-2 text-xs text-ink-faint" data-testid={`${p}-header-email`}>
       <span>Document shows email:</span>
       <Select
         value={headerEmail}
-        onChange={e => setHeaderEmail(e.target.value)}
+        onChange={e => setHeaderOverride(e.target.value)}
         className="h-8 max-w-[18rem] text-xs"
       >
         {headerOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -299,7 +308,8 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
   ) : undefined;
 
   const openComposer = () => {
-    setHeaderEmail(send?.composer.defaultHeaderEmail ?? '');
+    setHeaderOverride('');
+    setSelectedFrom('');
     setComposerOpen(true);
   };
 
@@ -386,6 +396,7 @@ export const DocumentActionsBar: React.FC<DocumentActionsBarProps> = ({
           open
           variant="modal"
           accounts={accounts}
+          onFromChange={setSelectedFrom}
           title={send.composer.title ?? 'Send email'}
           initial={{
             to: parseAddresses(send.composer.defaultTo ?? ''),

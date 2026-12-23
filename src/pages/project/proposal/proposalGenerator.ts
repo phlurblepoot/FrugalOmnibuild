@@ -869,7 +869,8 @@ export async function generateProposalPdf(
   // The cover block has fixed geometry — the title is clamped to 3 lines above,
   // which bounds everything below it — so this always leaves room and draws
   // straight onto page 1 without a break check.
-  if (proposal.showGrandTotal) {
+  // Alternates are individually priced options. There is no base bid to total.
+  if (proposal.showGrandTotal && !totals.alternatesOnly) {
     sections.grandTotal = pageNo();
     const boxTop = y;
     doc.setFillColor(241, 245, 249);
@@ -957,10 +958,12 @@ export async function generateProposalPdf(
 
   // Both tables and their subtotals are ONE section here: breaking the pricing
   // between a heading and its numbers is exactly what this rule exists to stop.
-  keepTogether('Pricing', null, () => {
-    drawLineTable('Takeoff pricing', totals.takeoffLines, true);
-    drawLineTable('Additional pricing', totals.manualLines, false);
-  });
+  if (!totals.alternatesOnly) {
+    keepTogether('Pricing', null, () => {
+      drawLineTable('Takeoff pricing', totals.takeoffLines, true);
+      drawLineTable('Additional pricing', totals.manualLines, false);
+    });
+  }
 
   // Stays with the pricing — it prices out the total the cover already stated.
   if (proposal.paymentSchedule?.length) {

@@ -1,5 +1,32 @@
 import { test, expect, seedProjectWithPage } from './fixtures/test';
 
+test('re-syncing a revised approved change order updates the existing SOV row', async ({ authedPage: page, apiToken, request }) => {
+  const { projectId } = await seedProjectWithPage(request, apiToken.token);
+  const headers = { Authorization: 'Bearer ' + apiToken.token };
+  const project = '/api/projects/' + projectId;
+  const created = await request.post(project + '/change-orders', {
+    headers, data: { number: '5', description: 'Additional insulation', lumpSumAmount: 325 },
+  });
+  expect(created.ok()).toBeTruthy();
+  const changeOrder = '/api/change-orders/' + (await created.json()).id;
+  expect((await request.patch(changeOrder, { headers, data: { status: 'approved' } })).ok()).toBeTruthy();
+  await page.goto('/project/' + projectId + '/billing?tab=sov');
+  const sync = page.getByRole('button', { name: /sync approved change orders/i });
+  const section = page.getByTestId('sov-co-section');
+  await sync.click();
+  await expect(section).toContainText('$325.00');
+  const before = await (await request.get(project + '/aia/sov', { headers })).json();
+  const original = await (await request.get(changeOrder, { headers })).json();
+  expect((await request.put(changeOrder, { headers, data: { ...original, lumpSumAmount: 472.19 } })).ok()).toBeTruthy();
+  await sync.click();
+  await expect(section).toContainText('$472.19');
+  await expect(section).not.toContainText('$325.00');
+  await page.reload();
+  await expect(section).toContainText('$472.19');
+  const after = await (await request.get(project + '/aia/sov', { headers })).json();
+  expect(after).toEqual([expect.objectContaining({ id: before[0].id, scheduledValueCents: 47219 })]);
+});
+
 // Spec docs/superpowers/specs/2026-09-11-sov-finalize-headers-split-design.md:
 // build an SOV with a header and a split, create pay app #1 (auto-lock),
 // prove the lock, reopen, edit — the warned recompute.

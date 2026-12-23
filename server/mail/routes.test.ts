@@ -118,6 +118,33 @@ const altApp = (over: Partial<MailRouteDeps> = {}, opts: { json?: boolean } = {}
 };
 
 describe('mail routes', () => {
+  it('sends and links the current purchase order with the fake provider, refuses stale and restricted copies', async () => {
+    const { createPurchaseOrder } = await import('../purchaseOrderStore');
+    const { putBuffer } = await import('../files');
+    const po = createPurchaseOrder(db, 'p1', {
+      supplier: 'Example Supply', orderedOn: '2026-10-06',
+      lines: [{ id: 'wood', description: 'Lumber', unit: 'ea', priceCents: 200, quantityMilli: 1000 }],
+    });
+    putBuffer(db, dir, 'po-file', Buffer.from('%PDF'), 'application/pdf', {
+      projectId: 'p1', kind: 'purchase-order', sourceType: 'purchase-order', sourceId: po.id, name: 'Order.pdf',
+    });
+    const base = {
+      to: [{ addr: 'orders@example.com' }], subject: po.number, html: '<p>Order</p>',
+      attachments: [{ fileId: 'po-file', itemType: 'purchaseOrder', itemId: po.id }],
+    };
+    await request(app).post('/api/mail/send').send(base).expect(200);
+    expect(provider.sent[0].attachments[0].name).toBe('Order.pdf');
+    const links = await request(app).get('/api/mail/links').query({ itemType: 'purchaseOrder', itemId: po.id });
+    expect(links.body[0]).toMatchObject({ projectId: 'p1', label: po.number });
+    db.prepare('UPDATE purchase_orders SET updatedAt = ? WHERE id = ?').run(Date.now() + 1000, po.id);
+    await request(app).post('/api/mail/send').send(base).expect(409);
+    currentUser = { id: 'u2', role: 'user' };
+    await request(app).post('/api/mail/send').send({ ...base, attachments: [{ fileId: 'po-file' }] }).expect(403);
+    await request(app).post('/api/mail/drafts').send(base).expect(403);
+    await request(app).get('/api/mail/links').query({ itemType: 'purchaseOrder', itemId: po.id }).expect(403);
+    expect((await request(app).get('/api/mail/project-threads').query({ projectId: 'p1' }).expect(200)).text).not.toContain(po.number);
+    expect(provider.sent).toHaveLength(1);
+  });
   it('GET /api/mail/accounts lists own accounts without secrets', async () => {
     const r = await request(app).get('/api/mail/accounts');
     expect(r.status).toBe(200);

@@ -218,7 +218,7 @@ export const InvoiceEditor: React.FC<{
                 defaultSubject: `Invoice ${number} — ${projectName}`,
                 defaultBody: `Hello,\n\nPlease find attached Invoice ${number} for ${projectName}.\n\nThank you.`,
                 headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-                defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+                defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
               },
               sendFn: async (fileId, req) => {
                 const result = await sendInvoice(invoice.id, { ...itemSendPayload(req), fileId });

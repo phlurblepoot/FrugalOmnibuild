@@ -106,8 +106,8 @@ function touchProjectPayApps(db: Database.Database, projectId: string, now: numb
 // ---------------------------------------------------------------------------
 // SOV lock (spec 2026-09-11 §Lock). A row in aia_sov_locks = finalized. Every
 // mutator below calls assertSovEditable first; syncChangeOrders deliberately
-// does NOT (an approved change order appends a CO line — that is how a G703
-// grows — and it never touches existing lines).
+// does NOT. Approved CO amounts can still sync on a finalized SOV, without
+// changing contract lines, retainage or pay-app progress.
 // ---------------------------------------------------------------------------
 export function getSovLock(db: Database.Database, projectId: string): SovLock | null {
   const row = db.prepare('SELECT projectId, lockedAt, lockedByUserId, reason FROM aia_sov_locks WHERE projectId = ?').get(projectId) as SovLock | undefined;
@@ -333,11 +333,11 @@ export function splitSovLine(db: Database.Database, id: string, input: { version
   return { headerId: id, childIds };
 }
 
-// Append a SOV line for every approved change_order that isn't already mirrored
-// in the schedule of values. Idempotent — re-running adds 0.
-export function syncChangeOrders(db: Database.Database, projectId: string): { added: number } {
+// Keep the original line id: every pay application links to it by id.
+export function syncChangeOrders(db: Database.Database, projectId: string): { added: number; updated: number } {
   requireProject(db, projectId);
   let added = 0;
+  let updated = 0;
   const now = Date.now();
   const tx = db.transaction(() => {
     const cos = db.prepare(
@@ -346,11 +346,19 @@ export function syncChangeOrders(db: Database.Database, projectId: string): { ad
     const ins = db.prepare(
       'INSERT INTO aia_sov_lines (id, projectId, itemNo, description, scheduledValueCents, retainagePercent, isChangeOrder, changeOrderId, sortOrder, version, createdAt) VALUES (?, ?, ?, ?, ?, NULL, 1, ?, ?, 1, ?)'
     );
+    const find = db.prepare('SELECT id, scheduledValueCents FROM aia_sov_lines WHERE projectId = ? AND isChangeOrder = 1 AND changeOrderId = ?');
+    const revise = db.prepare('UPDATE aia_sov_lines SET scheduledValueCents = ?, version = version + 1 WHERE id = ?');
     for (const co of cos) {
-      const exists = db.prepare('SELECT id FROM aia_sov_lines WHERE projectId = ? AND changeOrderId = ?').get(projectId, co.id);
-      if (exists) continue;
       const amount = Number.isFinite(co.amount) ? (co.amount as number) : 0;
       const cents = Math.round(amount * 100);
+      const existing = find.get(projectId, co.id) as { id: string; scheduledValueCents: number } | undefined;
+      if (existing) {
+        if (existing.scheduledValueCents !== cents) {
+          revise.run(cents, existing.id);
+          updated++;
+        }
+        continue;
+      }
       const max = (db.prepare('SELECT COALESCE(MAX(sortOrder), -1) m FROM aia_sov_lines WHERE projectId = ?').get(projectId) as any).m;
       ins.run(
         crypto.randomUUID(),
@@ -364,13 +372,10 @@ export function syncChangeOrders(db: Database.Database, projectId: string): { ad
       );
       added++;
     }
-    // Idempotent by design (re-running adds 0), so only a real insert counts as
-    // a change — an unconditional stamp would re-stale every export each time
-    // the billing screen resyncs.
-    if (added > 0) touchProjectPayApps(db, projectId, now);
+    if (added || updated) touchProjectPayApps(db, projectId, now);
   });
   tx();
-  return { added };
+  return { added, updated };
 }
 
 // ---------------------------------------------------------------------------

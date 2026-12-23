@@ -24,6 +24,7 @@ describe('ProjectTabBar', () => {
   it('gates admin-only sections', () => {
     renderAt('/project/p1', false);
     expect(screen.queryByRole('button', { name: 'Billing' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Purchase Orders' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Proposal' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Project Settings' })).toBeNull();
   });
@@ -31,6 +32,7 @@ describe('ProjectTabBar', () => {
   it('shows admin sections for admins', () => {
     renderAt('/project/p1', true);
     expect(screen.getByRole('button', { name: 'Billing' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Purchase Orders' })).toBeInTheDocument();
   });
 
   it('marks the active section with the glow treatment', () => {

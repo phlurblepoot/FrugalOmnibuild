@@ -1240,6 +1240,14 @@ describe('AIA billing routes (admin-gated)', () => {
     // idempotent
     const again = await request(app).post('/api/projects/p1/aia/sov/sync-change-orders').send({});
     expect(again.body.added).toBe(0);
+    const url = `/api/change-orders/${co.body.id}`;
+    const before = await request(app).get(url);
+    await request(app).put(url).send({ ...before.body, lumpSumAmount: 429.99 }).expect(200);
+    const resync = await request(app).post('/api/projects/p1/aia/sov/sync-change-orders').send({});
+    expect(resync.body).toEqual({ added: 0, updated: 1 });
+    const after = await request(app).get('/api/projects/p1/aia/sov');
+    expect(after.body).toHaveLength(1);
+    expect(after.body[0]).toMatchObject({ id: coLine.id, scheduledValueCents: 42999 });
   });
 
   it('PUT SOV line is version-checked (409 version_conflict on stale)', async () => {
@@ -1397,6 +1405,19 @@ describe('AIA billing routes (admin-gated)', () => {
     const get = await request(app).get(`/api/aia/pay-apps/${create.body.id}`);
     expect(get.body.app.retainagePercent).toBe(15);
     expect(get.body.app.storedRetainagePercent).toBe(15);
+  });
+
+  it('protects AIA settings from a canvas with a current version but stale metadata', async () => {
+    const stale = loadProject(db, 'p1');
+    await request(app).put('/api/projects/p1/aia/settings').send({ ownerName: 'Example Owner', contractFor: 'Framing' }).expect(200);
+    stale.version = loadProject(db, 'p1').version;
+    await request(app).put('/api/projects/p1').send(stale).expect(200);
+    expect(loadProject(db, 'p1').aiaSettings.ownerName).toBe('Example Owner');
+    await request(app).put('/api/projects/p1/aia/settings').send({ ownerName: '' }).expect(200);
+    stale.version = loadProject(db, 'p1').version;
+    stale.aiaSettings = { ownerName: 'Example Owner' };
+    await request(app).put('/api/projects/p1').send(stale).expect(200);
+    expect(loadProject(db, 'p1').aiaSettings).toMatchObject({ ownerName: '', contractFor: 'Framing' });
   });
 
   it('aia/settings round-trips via project meta', async () => {

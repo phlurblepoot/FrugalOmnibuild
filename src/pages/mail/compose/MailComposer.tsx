@@ -22,6 +22,7 @@ import { FilePickerModal } from '../../../components/FilePickerModal';
 import { DocumentGenerationCancelled } from '../../../components/documents/errors';
 import type { DocumentRow } from '../../../utils/store';
 import { getAlwaysCc } from '../../../utils/store';
+import { isSendable, pickSendableAccount } from '../../../../shared/mailSender';
 import { mailApi } from '../../../utils/mailApi';
 import { itemTypeLabel } from '../mailFormat';
 import { buildFrameDoc } from '../MessageBodyFrame';
@@ -41,6 +42,8 @@ export interface MailComposerProps {
   variant: 'modal' | 'inline';
   accounts: MailAccount[];
   defaultAccountId?: string;
+  /** Lets a document's letterhead follow the selected From account. */
+  onFromChange?: (emailAddress: string) => void;
   mode?: 'new' | 'reply' | 'replyAll' | 'forward';
   /** The message being replied to / forwarded, with its rendered body. */
   replyTo?: { accountId: string; threadKey: string; message: MessageRow; bodyHtml: string };
@@ -87,6 +90,8 @@ export function itemTypeFromSource(sourceType?: string | null): ItemType | undef
     case 'changeOrder': return 'changeOrder';
     case 'lien-release':
     case 'lienRelease': return 'lienRelease';
+    case 'purchase-order':
+    case 'purchaseOrder': return 'purchaseOrder';
     case 'issue': return 'issue';
     case 'rfi': return 'rfi';
     case 'daily-report':
@@ -100,8 +105,14 @@ export function itemTypeFromSource(sourceType?: string | null): ItemType | undef
   }
 }
 
-const SENDABLE: MailAccount['status'][] = ['ok', 'syncing'];
-const isSendable = (a: MailAccount): boolean => SENDABLE.includes(a.status);
+// Open folders and reply targets are context, not explicit From choices.
+// A saved draft, however, belongs to its original mailbox.
+function initialAccount(accounts: MailAccount[], draftId?: string, contextId?: string): MailAccount | undefined {
+  if (draftId) return accounts.find(a => a.id === draftId);
+  const preferred = pickSendableAccount(accounts);
+  if (preferred?.isDefault) return preferred;
+  return accounts.find(a => a.id === contextId && isSendable(a)) ?? preferred ?? accounts[0];
+}
 
 const STATUS_REASON: Record<string, string> = {
   auth_error: 'Sign in again',
@@ -130,7 +141,7 @@ export function agoLabel(then: Date, now: Date = new Date()): string {
 const CHIP = 'inline-flex max-w-full items-center gap-1.5 rounded-lg border border-edge bg-raised px-2 py-1 text-xs text-ink';
 
 export const MailComposer: React.FC<MailComposerProps> = ({
-  open, onClose, variant, accounts, defaultAccountId, mode = 'new', replyTo, initial,
+  open, onClose, variant, accounts, defaultAccountId, onFromChange, mode = 'new', replyTo, initial,
   onSend, onSent, primaryAttachment, existingThread, title, extraHeader, onOpenInModal, onDirtyChange, resumeDraft,
 }) => {
   const { toast } = useToast();
@@ -173,11 +184,7 @@ export const MailComposer: React.FC<MailComposerProps> = ({
   useEffect(() => {
     if (!open) return;
 
-    const acct = (resumeDraft ? accounts.find(a => a.id === resumeDraft.accountId) : undefined)
-      ?? accounts.find(a => a.id === defaultAccountId)
-      ?? accounts.find(isSendable)
-      ?? accounts[0]
-      ?? null;
+    const acct = initialAccount(accounts, resumeDraft?.accountId, defaultAccountId);
 
     let seedTo = initial?.to ?? [];
     let seedCc = initial?.cc ?? [];
@@ -254,8 +261,8 @@ export const MailComposer: React.FC<MailComposerProps> = ({
   // Accounts can land after the composer opens (the list is loaded live).
   useEffect(() => {
     if (!open || accountId || accounts.length === 0) return;
-    setAccountId((accounts.find(isSendable) ?? accounts[0]).id);
-  }, [open, accountId, accounts]);
+    setAccountId(initialAccount(accounts, resumeDraft?.accountId, defaultAccountId)?.id ?? '');
+  }, [open, accountId, accounts, resumeDraft?.accountId, defaultAccountId]);
 
   /** What actually gets sent (and saved as a draft): the user's text, then the quote. */
   const composedHtml = html + (quoteRemoved ? '' : quoteHtml);
@@ -438,7 +445,13 @@ export const MailComposer: React.FC<MailComposerProps> = ({
     <Select
       aria-label="From"
       value={accountId}
-      onChange={e => setAccountId(e.target.value)}
+      onChange={e => {
+        const selected = accounts.find(a => a.id === e.target.value);
+        if (selected && isSendable(selected)) {
+          setAccountId(selected.id);
+          onFromChange?.(selected.emailAddress);
+        }
+      }}
       className="h-8 max-w-[18rem] text-xs"
     >
       {accounts.length === 0 && <option value="">No mailbox connected</option>}

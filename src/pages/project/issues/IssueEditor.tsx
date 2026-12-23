@@ -15,6 +15,7 @@ import { itemSendPayload } from '../../../utils/itemSend';
 import { EditPresenceBanner } from '../../../components/EditPresenceBanner';
 import { IssueStatusPill, ISSUE_STATUS_META } from '../../../components/ui/IssueStatusPill';
 import { buildIssuePdf } from './issuePdf';
+import { IssueTypeSelect } from './IssueTypeSelect';
 import { appendAttachedPdfs } from '../../../utils/pdfAttachments';
 import { hexToRgb, invertImageDataUrl } from '../../../utils/documentLetterhead';
 import { useDiscardGuard } from '../../../components/ui/useDiscardGuard';
@@ -33,10 +34,15 @@ export const IssueEditor: React.FC<{
 }> = ({ issue, projectId, projectName, contractor, onClose, onSaved }) => {
   const { toast } = useToast();
   const [title, setTitle] = useState(issue.title ?? '');
+  const [issueType, setIssueType] = useState(issue.issueType ?? 'general');
+  const [occurredOn, setOccurredOn] = useState(issue.occurredOn ?? '');
+  const [location, setLocation] = useState(issue.location ?? '');
   const [description, setDescription] = useState(issue.description ?? '');
   const [saving, setSaving] = useState(false);
 
-  const dirty = title.trim() !== (issue.title ?? '') || description !== (issue.description ?? '');
+  const dirty = title.trim() !== (issue.title ?? '') || description !== (issue.description ?? '')
+    || issueType !== (issue.issueType ?? 'general') || occurredOn !== (issue.occurredOn ?? '')
+    || location.trim() !== (issue.location ?? '');
   const requestClose = useDiscardGuard(dirty, onClose);
   const padded = String(issue.number).padStart(3, '0');
   // One name for the stored document and the email attachment — they upsert
@@ -116,6 +122,7 @@ export const IssueEditor: React.FC<{
         ...issue,
         ...(collab.keepMineVersion !== null ? { version: collab.keepMineVersion } : {}),
         title: title.trim(), description: description || null,
+        issueType, occurredOn: occurredOn || null, location: location.trim() || null,
       });
       toast('Issue saved', { type: 'success' });
       // A "Keep mine" save adopted a foreign version number; only a remount
@@ -166,7 +173,7 @@ export const IssueEditor: React.FC<{
                 defaultSubject: `Issue Report ISS-${padded} — ${projectName}`,
                 defaultBody: `Hello,\n\nPlease find attached Issue Report ISS-${padded}${issue.title ? ' — ' + issue.title : ''} for ${projectName}.\n\nThank you.`,
                 headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-                defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+                defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
               },
               sendFn: async (fileId, req) => {
                 const result = await sendIssue(issue.id, { ...itemSendPayload(req), fileId });
@@ -187,8 +194,23 @@ export const IssueEditor: React.FC<{
         <span className="text-xs text-ink-faint">{Object.values(ISSUE_STATUS_META).map(m => m.label).join(' → ')}</span>
       </div>
       <Field label="Title" htmlFor="iss-title"><Input id="iss-title" value={title} onChange={e => setTitle(e.target.value)} /></Field>
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Issue type" htmlFor="iss-type">
+          <IssueTypeSelect id="iss-type" value={issueType} onChange={setIssueType} />
+        </Field>
+        <Field label="Date of incident" htmlFor="iss-date">
+          <Input id="iss-date" type="date" value={occurredOn} onChange={e => setOccurredOn(e.target.value)} />
+        </Field>
+      </div>
       <div className="mt-3">
-        <Field label="Description" htmlFor="iss-desc"><Textarea id="iss-desc" value={description} onChange={e => setDescription(e.target.value)} rows={4} /></Field>
+        <Field label="Location on site" htmlFor="iss-location">
+          <Input id="iss-location" value={location} maxLength={200} onChange={e => setLocation(e.target.value)} placeholder="Building, floor, room or grid line" />
+        </Field>
+      </div>
+      <div className="mt-3">
+        <Field label="Description" htmlFor="iss-desc" hint="Include the time, witnesses, impact on work, actions taken and who was notified.">
+          <Textarea id="iss-desc" value={description} onChange={e => setDescription(e.target.value)} rows={4} />
+        </Field>
       </div>
       <PhotoDropCard
         title="Photos"

@@ -17,7 +17,8 @@
 //    caller stores them once there is something to file them under.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { Upload as UploadIcon } from 'lucide-react';
+import { ScanLine, Upload as UploadIcon } from 'lucide-react';
+import { ScanPdfModal } from './documents/ScanPdfModal';
 import { Customer } from '../types';
 import {
   DocumentRow, ProjectFile, ProjectSummary, fetchFileBlob, getCustomers, getDocumentTypes,
@@ -148,10 +149,12 @@ export const FilePickerModal: React.FC<FilePickerModalProps> = ({
   const [tab, setTab] = useState<FilePickerTab>(upload ? defaultTab : 'existing');
   const [progress, setProgress] = useState<{ name: string; status: UploadStatus }[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanRetry, setScanRetry] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setScanning(false); setScanRetry(null); return; }
     setSelected(new Map());
     setProjectIds(initialProjectIds);
     setTab(upload ? defaultTab : 'existing');
@@ -263,6 +266,7 @@ export const FilePickerModal: React.FC<FilePickerModalProps> = ({
   // confirm step, because the dialog's whole job is "give me these files".
   const runUpload = async (chosen: File[]) => {
     if (!upload || !chosen.length || uploading) return;
+    if (scanRetry && chosen[0] !== scanRetry) setScanRetry(null);
     // The single-file cap lives here rather than in useDropZone because this
     // is the one choke point every path funnels through: `multiple` on the
     // input only constrains the OS dialog, and a drag-drop bypasses it
@@ -341,6 +345,15 @@ export const FilePickerModal: React.FC<FilePickerModalProps> = ({
   // disabled while uploading.
   const requestClose = useCallback(() => { if (!uploading) onClose(); }, [uploading, onClose]);
 
+  const acceptsPdf = upload?.accept
+    ? upload.accept.split(',').some(s => ['application/pdf', '.pdf', '*/*'].includes(s.trim().toLowerCase()))
+    : accept === 'pdf' || accept === 'image-pdf' || accept === 'any';
+  if (open && scanning) return <ScanPdfModal onCancel={() => setScanning(false)} onCreate={file => {
+    setScanning(false);
+    setScanRetry(file);
+    void runUpload([file]);
+  }} />;
+
   return (
     <Modal open={open} onClose={requestClose} title={title} width="xl"
       footer={uploadTab ? (
@@ -401,6 +414,16 @@ export const FilePickerModal: React.FC<FilePickerModalProps> = ({
             <p className="text-sm text-ink">Drag files here or click to browse</p>
           </div>
 
+          {acceptsPdf && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" disabled={uploading} onClick={() => setScanning(true)}>
+                <ScanLine size={16} />Scan PDF
+              </Button>
+              {scanRetry && !uploading && progress[0]?.status === 'error' && (
+                <Button variant="secondary" onClick={() => void runUpload([scanRetry])}>Retry scan upload</Button>
+              )}
+            </div>
+          )}
           {progress.length > 0 && (
             <ul className="divide-y divide-edge rounded-lg border border-edge" data-testid="picker-upload-progress">
               {progress.map((p, i) => (

@@ -62,14 +62,10 @@ export const AiaSettingsForm: React.FC<{
       ...settings,
       retainagePercent: numOrUndefined(retainagePercent) ?? 10,
       retainageMode,
-      ownerName: ownerName || undefined,
-      ownerAddress: ownerAddress || undefined,
-      architectName: architectName || undefined,
-      architectAddress: architectAddress || undefined,
-      contractDate: contractDate || undefined,
-      ownerProjectNumber: ownerProjectNumber || undefined,
-      architectProjectNumber: architectProjectNumber || undefined,
-      contractFor: contractFor || undefined,
+      // Empty strings explicitly clear fields. Undefined vanishes in JSON
+      // and the server's partial update would keep the previous value.
+      ownerName, ownerAddress, architectName, architectAddress, contractDate,
+      ownerProjectNumber, architectProjectNumber, contractFor,
     };
     try {
       await saveAiaSettings(projectId, next);

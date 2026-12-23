@@ -32,6 +32,20 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.9.0',
+    date: 'December 23, 2026',
+    changes: [
+      'Scan a document with your phone in Documents or when attaching a PDF. Adjust the detected corners, rotate and reorder pages, then save one PDF.',
+      'Purchase Orders lets project admins order materials, download a PDF, record delivery tickets and supplier invoices, and check quantities still due.',
+      'Issues now include a category, incident date and site location. Filter by type and include the details in the PDF report.',
+      'Documents and outgoing mail default to your connected sending account. You can still choose another address.',
+      'Proposals containing only alternate prices omit the grand total.',
+      'Sync approved change orders again to update changed amounts on the existing schedule of values lines.',
+      'Cleared AIA details stay cleared. Saving an open drawing no longer overwrites newer billing settings.',
+      'Dated plan sets take priority over undated sets. Moving a sheet within one set now preserves its takeoffs if it becomes read-only history.',
+    ],
+  },
+  {
     version: '4.8.1.4',
     date: 'November 3, 2026',
     changes: [

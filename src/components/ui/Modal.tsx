@@ -78,7 +78,9 @@ export const Modal: React.FC<ModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') void requestClose();
+      // An attachment scanner can sit above a partially completed form.
+      // Only the foreground dialog should consume this key, just like Tab.
+      if (e.key === 'Escape' && isTopTrap(panelRef)) void requestClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

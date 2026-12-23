@@ -7,7 +7,8 @@ import { v4 as uuidv4 } from 'uuid';
 // per-file type disclosure. Opened either by the page's Upload button (empty)
 // or by a page-level drag-drop (pre-seeded via `initialFiles`).
 import React, { useEffect, useRef, useState } from 'react';
-import { File as FileIcon, Upload, X } from 'lucide-react';
+import { File as FileIcon, ScanLine, Upload, X } from 'lucide-react';
+import { ScanPdfModal } from '../../components/documents/ScanPdfModal';
 import { Customer } from '../../types';
 import {
   CustomDocType, ProjectSummary, formatBytes, saveBinaryFile,
@@ -146,6 +147,7 @@ export const UploadDocumentsModal: React.FC<{
   const [projectId, setProjectId] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -154,7 +156,7 @@ export const UploadDocumentsModal: React.FC<{
   // happens while the modal is already open just falls through to the
   // dropzone's own onDrop).
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setEntries([]); setScanning(false); return; }
     const seed = seedFromGuesses(remoteItems
       ? remoteItems.map(r => toRemoteEntry(r, DEFAULT_KIND))
       : (initialFiles ?? []).map(f => toEntry(f, DEFAULT_KIND)));
@@ -318,6 +320,11 @@ export const UploadDocumentsModal: React.FC<{
     if (ok === entries.length) onClose();
   };
 
+  if (open && scanning) return <ScanPdfModal onCancel={() => setScanning(false)} onCreate={file => {
+    setScanning(false);
+    addFiles([file]);
+  }} />;
+
   return (
     <Modal
       open={open}
@@ -389,6 +396,11 @@ export const UploadDocumentsModal: React.FC<{
           </div>
         )}
 
+        {!remoteItems && (
+          <Button variant="secondary" disabled={uploading} onClick={() => setScanning(true)}>
+            <ScanLine size={16} />Scan PDF
+          </Button>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {/* With per-file types on, each row has its own Type, so the shared one is hidden. */}
           {!perFileType && (

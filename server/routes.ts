@@ -79,6 +79,7 @@ import { listDocuments, listedDocumentIds, patchDocument, deleteDocument, Docume
 import { requestMeta, type BroadcastChange } from './realtime/changeFeed';
 import { registerProposalRoutes } from './proposalRoutes';
 import { registerLienReleaseRoutes } from './lienReleaseRoutes';
+import { registerPurchaseOrderRoutes } from './purchaseOrderRoutes';
 import { getLienRelease, lienReleaseSendDefaults } from './lienReleaseStore';
 import { registerDocumentLibraryRoutes } from './documentLibraryRoutes';
 import { registerReportRoutes } from './reportRoutes';
@@ -201,7 +202,7 @@ export function registerDataRoutes(app: express.Express, deps: RouteDeps): void 
 
   app.put('/api/projects/:id', authenticateToken, (req, res) => {
     try {
-      const result = saveProject(db, req.params.id, req.body, dataDir);
+      const result = saveProject(db, req.params.id, req.body, dataDir, { preserveAiaSettings: true });
       deps.broadcastChange({
         type: 'project', id: req.params.id, projectId: req.params.id,
         version: result.version, action: 'updated', ...requestMeta(req),
@@ -744,7 +745,11 @@ export function registerDataRoutes(app: express.Express, deps: RouteDeps): void 
       const project = loadProject(db, req.params.id);
       if (!project) return res.status(404).json({ error: 'Project not found' });
       project.aiaSettings = { ...(project.aiaSettings ?? {}), ...req.body };
-      saveProject(db, req.params.id, project, dataDir);
+      const { version } = saveProject(db, req.params.id, project, dataDir);
+      deps.broadcastChange({
+        type: 'project', id: req.params.id, projectId: req.params.id,
+        version, action: 'updated', ...requestMeta(req),
+      });
       res.json(project.aiaSettings);
     } catch (e) {
       if (e instanceof ConflictError) return res.status(409).json({ error: e.message, code: 'version_conflict' });
@@ -1377,6 +1382,13 @@ export function registerDataRoutes(app: express.Express, deps: RouteDeps): void 
   const mayViewFile = (meta: FileMeta, viewer: MediaViewer) =>
     mayReadLibraryFile(meta, viewer) && (viewer.role === 'admin' || !isAdminOnlyKind(meta.kind));
 
+  // New uploads and re-uploads of PO documents share the same admin gate
+  // as the order itself, including the legacy image upload path.
+  const canUploadOrderFile = (id: string, kind: unknown, role?: string) => {
+    const orderKind = (value: unknown) => value === 'purchase-order' || value === 'purchase-order-attachment';
+    return role === 'admin' || (!orderKind(kind) && !orderKind(getMeta(db, id)?.kind));
+  };
+
   app.get('/api/images/:id', authenticateToken, (req, res) => {
     try {
       const meta = getMeta(db, req.params.id);
@@ -1444,6 +1456,7 @@ export function registerDataRoutes(app: express.Express, deps: RouteDeps): void 
       // hides them at upload time too, not just via the NOT-EXISTS fallback.
       const q = req.query;
       const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+      if (!canUploadOrderFile(id, q.kind, (req as any).user?.role)) return res.status(403).json({ error: 'Admin required' });
       const result = putDataUrl(db, dataDir, id, data, { kind: str(q.kind), projectId: str(q.projectId) });
       deps.broadcastChange({
         type: 'file', id: result.id, projectId: result.projectId ?? undefined,
@@ -1527,6 +1540,7 @@ export function registerDataRoutes(app: express.Express, deps: RouteDeps): void 
         // With a full sourceType+sourceId+kind triple this versions the
         // document that source already owns, so fileId can differ from the id
         // in the URL — callers must store the returned fileId.
+        if (!canUploadOrderFile(req.params.id, q.kind, (req as any).user?.role)) return res.status(403).json({ error: 'Admin required' });
         const result = putBuffer(db, dataDir, req.params.id, body, mime, {
           projectId: str(q.projectId),
           kind: str(q.kind),
@@ -1534,6 +1548,7 @@ export function registerDataRoutes(app: express.Express, deps: RouteDeps): void 
           customerId: str(q.customerId),
           sourceType: str(q.sourceType),
           sourceId: str(q.sourceId),
+          headerEmail: str(req.get('X-Document-Email')),
           createdBy: (req as any).user?.id,
         });
         // An old or unusual format someone uploads (.doc, .xls, Pages…) is
@@ -2122,6 +2137,7 @@ export function registerDataRoutes(app: express.Express, deps: RouteDeps): void 
 
   registerProposalRoutes(app, { db, dataDir, authenticateToken, requireAdmin, broadcastChange: deps.broadcastChange });
   registerLienReleaseRoutes(app, { db, authenticateToken, requireAdmin, broadcastChange: deps.broadcastChange });
+  registerPurchaseOrderRoutes(app, deps);
   registerDocumentLibraryRoutes(app, { db, dataDir, authenticateToken, requireAdmin, broadcastChange: deps.broadcastChange });
   registerReportRoutes(app, { db, authenticateToken, requireAdmin });
 }

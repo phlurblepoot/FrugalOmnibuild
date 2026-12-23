@@ -1,0 +1,64 @@
+import { readFile } from 'node:fs/promises';
+import { PDFDocument } from 'pdf-lib';
+import { test, expect, seedProjectWithPage } from './fixtures/test';
+import { connectFakeAccount, resetMailAccounts } from './fixtures/mail';
+
+test('a PO keeps two partial tickets, a supplier invoice and the supplier PDF', async ({ authedPage: page, apiToken, request }) => {
+  const { projectId } = await seedProjectWithPage(request, apiToken.token);
+  await resetMailAccounts(request, apiToken.token);
+  const emailAddress = 'buyer@example.com';
+  await connectFakeAccount(request, apiToken.token, { emailAddress });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto(`/project/${projectId}`);
+  await button('Purchase Orders').click();
+  await button('New purchase order').click();
+  await page.getByLabel('Supplier', { exact: true }).fill('Example Building Supply');
+  await page.getByLabel('Supplier email').fill('orders@example.com');
+  await page.getByLabel('Material', { exact: true }).fill('Exterior panels');
+  await page.getByLabel('Quantity', { exact: true }).fill('20');
+  await page.getByLabel('Unit price', { exact: true }).fill('32.50');
+  await button('Create order').click();
+  await expect(page.getByRole('heading', { name: /^PO-/ })).toBeVisible();
+  await button('Add delivery ticket').click();
+  await page.getByLabel('Ticket number').fill('DEL-001');
+  await page.getByLabel('Exterior panels').fill('8');
+  await button('Add photos or PDFs').click();
+  await page.getByTestId('picker-upload-input').setInputFiles('e2e/fixtures/assets/test-page.png');
+  await expect(page.getByRole('button', { name: 'Remove test-page.png' })).toBeVisible();
+  await button('Save ticket').click();
+  await expect(page.getByText('Part delivered', { exact: true })).toBeVisible();
+  await expect(page.getByText('12', { exact: true })).toBeVisible();
+  await button('Add delivery ticket').click();
+  await page.getByLabel('Ticket number').fill('DEL-002');
+  await button('Fill remaining').click();
+  await expect(page.getByLabel('Exterior panels')).toHaveValue('12');
+  await button('Save ticket').click();
+  await expect(page.getByText('DEL-002', { exact: true })).toBeVisible();
+  await button('Add invoice').click();
+  await page.getByLabel('Invoice number').fill('SUP-345');
+  await button('Fill remaining').click();
+  await page.getByRole('button', { name: /Use material cost/ }).click();
+  await expect(page.locator('#po-invoice-total')).toHaveValue('650.00');
+  await button('Save invoice').click();
+  await expect(page.getByText('Complete', { exact: true })).toBeVisible();
+  await page.reload();
+  for (const label of ['DEL-001', 'DEL-002', 'SUP-345', 'test-page.png']) {
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  }
+  await page.getByTestId('po-generate').click();
+  await expect(page.getByTestId('po-status')).toHaveText('PDF up to date');
+  await page.screenshot({ path: 'test-results/order-complete.png', animations: 'disabled', fullPage: true });
+  const download = page.waitForEvent('download');
+  await page.getByTestId('po-download').click();
+  const bytes = await readFile(await (await download).path());
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  expect(bytes.toString('latin1')).toContain(emailAddress);
+  expect(bytes.toString('latin1')).not.toContain('SUP-345');
+
+  await page.getByTestId('po-send').click();
+  const composer = page.getByTestId('mail-composer');
+  await expect(composer.getByTestId('recipient-pill')).toContainText('orders@example.com');
+  await expect(composer.getByLabel('Document shows email:')).toHaveValue(emailAddress);
+  await page.getByTestId('mail-composer-send').click();
+  await expect(page.getByTestId('po-sent-thread')).toContainText('Open thread');
+});

@@ -7,7 +7,7 @@
 // the same query string.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, FilePlus2, FileSignature, FolderOpen, PencilRuler, Upload } from 'lucide-react';
+import { ChevronDown, FilePlus2, FileSignature, FolderOpen, PencilRuler, ScanLine, Upload } from 'lucide-react';
 import { Customer } from '../../types';
 import {
   DocumentRow, ProjectSummary, deleteFile, fetchFileBlob, getCustomers, getDocumentTypes,
@@ -24,6 +24,7 @@ import { DocumentsFilterBar } from './DocumentsFilterBar';
 import { downloadBlob, DocumentsTable } from './DocumentsTable';
 import { MultiSelectOption } from './MultiSelectDropdown';
 import { UploadDocumentsModal } from './UploadDocumentsModal';
+import { ScanPdfModal } from '../../components/documents/ScanPdfModal';
 import { NewDocumentModal } from './NewDocumentModal';
 import { NewLienReleaseModal } from './NewLienReleaseModal';
 import { isNewDocumentType, type NewDocumentType } from '../../utils/officeFormats';
@@ -107,6 +108,7 @@ export const DocumentsPage: React.FC<{ projectId?: string }> = ({ projectId: loc
   const [customTypes, setCustomTypes] = useState<CustomDocType[]>([]);
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [uploadInitialFiles, setUploadInitialFiles] = useState<File[] | undefined>(undefined);
 
   // "New document" (ONLYOFFICE Phase 3). `?new=docx|xlsx|pdf` opens it on that
@@ -357,6 +359,7 @@ export const DocumentsPage: React.FC<{ projectId?: string }> = ({ projectId: loc
     e.preventDefault();
     dragCounter.current = 0;
     setPageDragActive(false);
+    if (scanning) return;
     const files = Array.from(e.dataTransfer.files);
     if (files.length) {
       setUploadInitialFiles(files);
@@ -380,12 +383,15 @@ export const DocumentsPage: React.FC<{ projectId?: string }> = ({ projectId: loc
         </div>
       )}
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="mr-auto flex items-center gap-2">
           <FolderOpen size={22} className="text-accent-600 dark:text-accent-400" />
           <h1 className="text-xl font-bold text-ink">Documents</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <Button variant="secondary" data-testid="documents-scan" onClick={() => setScanning(true)}>
+          <ScanLine size={16} />Scan PDF
+        </Button>
+        <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
           <div className="relative" ref={newMenuRef}>
             <Button
               variant="secondary" data-testid="documents-new"
@@ -395,7 +401,7 @@ export const DocumentsPage: React.FC<{ projectId?: string }> = ({ projectId: loc
               <FilePlus2 size={15} />New document<ChevronDown size={13} />
             </Button>
             {newMenuOpen && (
-              <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-edge bg-raised py-1 shadow-lg">
+              <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-64 rounded-lg border border-edge bg-raised py-1 shadow-lg sm:left-auto sm:right-0">
                 <button role="menuitem" type="button" data-testid="documents-new-document"
                   className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink hover:bg-hover"
                   onClick={() => { setNewMenuOpen(false); setNewDocType('docx'); }}>
@@ -518,14 +524,20 @@ export const DocumentsPage: React.FC<{ projectId?: string }> = ({ projectId: loc
         </>
       )}
 
+      {scanning && <ScanPdfModal onCancel={() => setScanning(false)} onCreate={file => {
+        setScanning(false);
+        setUploadInitialFiles([file]);
+        setUploadOpen(true);
+      }} />}
       <UploadDocumentsModal
         open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
+        onClose={() => { setUploadOpen(false); setUploadInitialFiles(undefined); }}
         onUploaded={() => refresh(Math.max(rows.length, PAGE_SIZE))}
         projects={projects}
         customers={customers}
         customTypes={customTypes}
         initialFiles={uploadInitialFiles}
+        initialProjectId={projectIds.length === 1 ? projectIds[0] : undefined}
       />
 
       {admin && (

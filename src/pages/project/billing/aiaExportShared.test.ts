@@ -1,6 +1,30 @@
-import { describe, it, expect } from 'vitest';
-import { buildBlankSovContext } from './aiaExportShared';
-import { AiaSovLine } from '../../../utils/store';
+import { describe, it, expect, vi } from 'vitest';
+import { buildBlankSovContext, syncPayAppPdfContact } from './aiaExportShared';
+import { AiaSovLine, getDocumentBySource, makePayAppPdf } from '../../../utils/store';
+
+vi.mock('../../../utils/store', async orig => ({
+  ...(await orig<typeof import('../../../utils/store')>()),
+  getDocumentBySource: vi.fn(),
+  makePayAppPdf: vi.fn(),
+}));
+
+describe('syncPayAppPdfContact', () => {
+  const pdf = {
+    id: 'pdf', name: 'Pay App.pdf', mime: 'application/pdf', size: 42, createdAt: 1,
+    versionNumber: 1, headerEmail: 'one@example.com',
+  };
+  it('reconverts only a selected, unedited PDF whose contact differs from the workbook', async () => {
+    vi.mocked(getDocumentBySource).mockResolvedValue({ ...pdf, id: 'workbook', headerEmail: 'two@example.com' });
+    vi.mocked(makePayAppPdf).mockResolvedValue({ fileId: 'updated', name: pdf.name, versionNumber: 2, changed: true });
+    expect(await syncPayAppPdfContact('a', pdf, ['other'])).toEqual(['other']);
+    expect(await syncPayAppPdfContact('a', { ...pdf, versionOrigin: 'editor' }, ['pdf'])).toEqual(['pdf']);
+    expect(getDocumentBySource).not.toHaveBeenCalled();
+    expect(await syncPayAppPdfContact('a', { ...pdf, headerEmail: 'two@example.com' }, ['pdf'])).toEqual(['pdf']);
+    expect(makePayAppPdf).not.toHaveBeenCalled();
+    expect(await syncPayAppPdfContact('a', pdf, ['pdf', 'other'])).toEqual(['updated', 'other']);
+    expect(makePayAppPdf).toHaveBeenCalledWith('a');
+  });
+});
 
 const line = (over: Partial<AiaSovLine>): AiaSovLine => ({
   id: 'l1', projectId: 'p1', itemNo: '1', description: 'Stucco',

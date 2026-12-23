@@ -191,6 +191,20 @@ describe('version authors (createdBy)', () => {
     expect(v1.createdBy).toBe('alice');
   });
 
+  it('tracks the printed contact by version and discards stale contact metadata on an editor save', async () => {
+    const query = { kind: 'invoice', sourceType: 'invoice', sourceId: 'i1' };
+    const generate = (id: string, address: string) => request(app).post('/api/files/' + id).query(query)
+      .set('Content-Type', 'application/pdf').set('X-Document-Email', address).send(Buffer.from(address)).expect(200);
+    const lookup = async () => (await request(app).get('/api/documents/by-source').query(query).expect(200)).body;
+    await generate('inv-1', 'one@example.com');
+    expect((await lookup()).headerEmail).toBe('one@example.com');
+    await generate('inv-2', 'two@example.com');
+    expect((await lookup()).headerEmail).toBe('two@example.com');
+    expect(listVersions(db, 'inv-1').map(v => v.headerEmail)).toEqual(['two@example.com', 'one@example.com']);
+    saveNewVersion(db, dir, 'inv-1', Buffer.from('signed'), 'application/pdf', 'u1', 'editor');
+    expect(await lookup()).toMatchObject({ versionOrigin: 'editor', headerEmail: null });
+  });
+
   it('a regenerate (upsert-by-source) stamps the regenerating user on the new version', async () => {
     app = buildApp('admin', 'alice');
     const id = await upload('inv-1', { projectId: 'p1', kind: 'invoice', sourceType: 'invoice', sourceId: 'i1' }, 'first');

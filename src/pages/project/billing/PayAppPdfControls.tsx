@@ -14,6 +14,7 @@ import { DocumentStatusChip } from '../../../components/documents/DocumentStatus
 import { useDocumentViewer } from '../../../components/documents/useDocumentViewer';
 import { isUpToDate, type GeneratedDocState } from '../../../hooks/useGeneratedDocument';
 import { getDocumentBySource, getPayApp, makePayAppPdf, persistGeneratedDocument } from '../../../utils/store';
+import { getDefaultSenderEmail } from '../../../utils/defaultSenderEmail';
 
 /** Workbooks built before the PDF page setup (landscape, G702 on one page,
  *  change orders on a new page; 2026-09-26) don't carry it, and the PDF is
@@ -27,11 +28,12 @@ export const PayAppPdfControls: React.FC<{
   pdf: GeneratedDocState;
   dirty: boolean;
   save: () => Promise<boolean>;
-  buildWorkbook: () => Promise<Blob>;
+  buildWorkbook: (opts: { headerEmail?: string }) => Promise<Blob>;
+  defaultHeaderEmail?: string;
   workbookName: string;
   /** Tells the document bar its workbook changed. */
   onWorkbookChanged?: () => void;
-}> = ({ payAppId, projectId, pdf, dirty, save, buildWorkbook, workbookName, onWorkbookChanged }) => {
+}> = ({ payAppId, projectId, pdf, dirty, save, buildWorkbook, defaultHeaderEmail, workbookName, onWorkbookChanged }) => {
   const { toast } = useToast();
   const viewer = useDocumentViewer();
   const [busy, setBusy] = useState<string | null>(null);
@@ -46,10 +48,13 @@ export const PayAppPdfControls: React.FC<{
       // The workbook must match the saved pay app before it becomes a PDF.
       const saved = await getPayApp(payAppId);
       const workbook = await getDocumentBySource({ sourceType: 'payapp', sourceId: payAppId, kind: 'payapp-export' });
-      if (!workbook || !isUpToDate(workbook, saved?.app?.updatedAt) || workbook.createdAt < WORKBOOK_LAYOUT_SINCE) {
+      const headerEmail = defaultHeaderEmail || await getDefaultSenderEmail();
+      const contactChanged = headerEmail && workbook?.headerEmail !== headerEmail && workbook?.versionOrigin !== 'editor';
+      if (!workbook || !isUpToDate(workbook, saved?.app?.updatedAt) || workbook.createdAt < WORKBOOK_LAYOUT_SINCE || contactChanged) {
         setBusy('Generating Excel…');
-        await persistGeneratedDocument(await buildWorkbook(), {
+        await persistGeneratedDocument(await buildWorkbook({ headerEmail }), {
           projectId, kind: 'payapp-export', name: workbookName, sourceType: 'payapp', sourceId: payAppId,
+          headerEmail,
         });
         onWorkbookChanged?.();
       }

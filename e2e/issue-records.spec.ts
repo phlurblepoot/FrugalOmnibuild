@@ -1,0 +1,35 @@
+import { test, expect, seedProjectWithPage } from './fixtures/test';
+
+test('the incident type, date and location survive editing, filtering and reloading', async ({ authedPage: page, request, apiToken }) => {
+  const { projectId } = await seedProjectWithPage(request, apiToken.token);
+  await page.goto(`/project/${projectId}/issues`);
+  await page.getByLabel('Issue type', { exact: true }).selectOption('delay');
+  await page.getByLabel('New issue').fill('Access blocked by crane');
+  await page.getByRole('button', { name: 'Add issue' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Issue type')).toHaveValue('delay');
+  await dialog.getByLabel('Issue type').selectOption('access');
+  await dialog.getByLabel('Location on site').fill('North loading dock');
+  await dialog.getByLabel('Date of incident').fill('2026-11-15');
+  await dialog.getByLabel('Description').fill('Delivery rescheduled. Superintendent notified at 8 am.');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Issue saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByLabel('Filter by issue type').selectOption('access');
+  await expect(page.getByText('2026-11-15', { exact: true })).toBeVisible();
+  await page.getByText('Access blocked by crane').click();
+  await expect(dialog.getByLabel('Location on site')).toHaveValue('North loading dock');
+  await expect(dialog.getByLabel('Issue type')).toHaveValue('access');
+  await dialog.getByTestId('doc-generate').click();
+  await expect(dialog.getByTestId('doc-status')).toHaveText('PDF up to date');
+  await page.screenshot({ path: 'test-results/issue-record.png', animations: 'disabled' });
+  const download = page.waitForEvent('download');
+  await dialog.getByTestId('doc-download').click();
+  const stream = await (await download).createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  const pdf = Buffer.concat(chunks).toString('latin1');
+  expect(pdf).toContain('Site access or obstruction');
+  expect(pdf).toContain('North loading dock');
+  expect(pdf).toContain('2026-11-15');
+});

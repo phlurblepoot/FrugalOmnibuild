@@ -15,15 +15,15 @@ export interface ItemEmailDefaults {
   defaultTo: string;
   defaultCc: string;
   defaultBcc: string;
-  /** The company address the letterhead uses unless the sender picks another. */
-  companyEmail: string;
+  /** The user's preferred sending address, with the company contact as fallback. */
+  defaultHeaderEmail: string;
   headerEmailOptions: { label: string; value: string }[];
   /** Set once we know the user has no mail account to send from. */
   sendBlockedReason?: string;
 }
 
 const EMPTY: ItemEmailDefaults = {
-  defaultTo: '', defaultCc: '', defaultBcc: '', companyEmail: '', headerEmailOptions: [],
+  defaultTo: '', defaultCc: '', defaultBcc: '', defaultHeaderEmail: '', headerEmailOptions: [],
 };
 
 const mergeCsv = (...lists: string[]): string =>
@@ -49,17 +49,17 @@ export function useItemEmailDefaults(templateType: TemplateType, projectId?: str
         if (cancelled) return;
 
         const resolved = resolveRecipient(templateType, project?.contactEmails, customer?.emails);
-        const companyEmail = settings.companyEmail ?? '';
-        const fromAddress = pickSendableAccount(mailAccounts)?.emailAddress ?? '';
+        const companyEmail = settings.companyEmail?.trim() ?? '';
+        const fromAddress = pickSendableAccount(mailAccounts)?.emailAddress.trim() ?? '';
         setDefaults({
           defaultTo: resolved.to,
           defaultCc: mergeCsv(resolved.cc, alwaysCc),
           defaultBcc: resolved.bcc,
-          companyEmail,
+          defaultHeaderEmail: fromAddress || companyEmail,
           sendBlockedReason: mailSendBlockedReason(mailAccounts),
           headerEmailOptions: [
-            companyEmail ? { label: 'Company default', value: companyEmail } : null,
-            fromAddress && fromAddress !== companyEmail ? { label: 'My email', value: fromAddress } : null,
+            fromAddress ? { label: `My email (${fromAddress})`, value: fromAddress } : null,
+            companyEmail && companyEmail !== fromAddress ? { label: `Company email (${companyEmail})`, value: companyEmail } : null,
           ].filter((o): o is { label: string; value: string } => o !== null),
         });
       } catch { /* non-fatal — the composer just opens with empty fields */ }

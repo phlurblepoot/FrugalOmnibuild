@@ -51,6 +51,8 @@ const KIND_META: Record<string, KindMeta> = {
   'daily-report':        { label: 'Daily Report',       tone: 'violet' },
   'daily-report-photo':  { label: 'Daily Report Photo', tone: 'violet' },
   'payment-attachment':  { label: 'Payment Attachment', tone: 'emerald' },
+  'purchase-order':      { label: 'Purchase Order', tone: 'blue' },
+  'purchase-order-attachment': { label: 'Purchase Order Attachment', tone: 'blue' },
   sketch:                { label: 'Sketch',             tone: 'blue' },
   'sketch-photo':        { label: 'Sketch Reference',   tone: 'blue' },
   'sketch-export':       { label: 'Sketch Export',      tone: 'blue' },

@@ -47,6 +47,8 @@ export interface FileMeta {
   // ONLYOFFICE save, 'restore' for a restored older version, 'convert' for an
   // old format converted on upload, null for an upload or a generate.
   versionOrigin: string | null;
+  // Contact printed on this generated document. Null if unknown or edited.
+  headerEmail?: string | null;
 }
 
 // Canonical document kinds (spec 2026-08-17 §Data model). System kinds are
@@ -61,6 +63,7 @@ export const SYSTEM_KINDS = [
   // A photo or PDF uploaded onto a payment (migration 43): a check image, a
   // receipt, remittance advice. Admin-only, like the rest of billing.
   'payment-attachment',
+  'purchase-order', 'purchase-order-attachment',
   // The document library (server/documentLibrary.ts, ONLYOFFICE Phase 3).
   'document-template', 'company-stamp', 'signature',
 ] as const;
@@ -77,6 +80,7 @@ export const MULTI_INSTANCE_KINDS = [
   'issue-photo', 'punch-photo', 'task-photo', 'change-order-photo', 'invoice-photo',
   'rfi-photo', 'proposal-photo', 'plan-source', 'daily-report-photo',
   'payment-attachment',
+  'purchase-order-attachment',
   // A sketch can have several reference photos, and several exported drawings.
   'sketch-photo', 'sketch-export',
   // Several attachments saved from one email message share a source triple
@@ -96,6 +100,7 @@ export function isDirectUploadKind(kind: string): boolean {
 }
 
 export interface PutOpts {
+  headerEmail?: string;
   projectId?: string;
   kind?: string;
   name?: string;
@@ -115,7 +120,7 @@ export type VersionOrigin = 'editor' | 'restore' | 'convert';
 // before they exist. Only a positive answer is cached: a column appears
 // mid-run, when its migration applies.
 const knownColumns = new WeakMap<Database.Database, Set<string>>();
-function hasFileColumn(db: Database.Database, name: 'createdBy' | 'versionOrigin'): boolean {
+function hasFileColumn(db: Database.Database, name: 'createdBy' | 'versionOrigin' | 'headerEmail'): boolean {
   if (knownColumns.get(db)?.has(name)) return true;
   const cols = db.prepare('PRAGMA table_info(files)').all() as { name: string }[];
   if (!cols.some(c => c.name === name)) return false;
@@ -264,6 +269,7 @@ function store(
     if (opts.name) { sets.push('name = ?'); vals.push(opts.name); }
     if (opts.projectId) { sets.push('projectId = ?'); vals.push(opts.projectId); }
     if (opts.customerId) { sets.push('customerId = ?'); vals.push(opts.customerId); }
+    if (opts.headerEmail) { sets.push('headerEmail = ?'); vals.push(opts.headerEmail); }
     db.prepare(`UPDATE files SET ${sets.join(', ')} WHERE id = ?`).run(...vals, existingId);
     // A regenerate invalidates any
     // in-progress editor draft for the old bytes; keeping it around would let
@@ -278,6 +284,7 @@ function store(
   }
   const { size, sha256 } = writeFileContent(dataDir, id, buf);
   upsertRow(db, id, mime, size, sha256, legacyFormat, opts);
+  if (opts.headerEmail) db.prepare('UPDATE files SET headerEmail = ? WHERE id = ?').run(opts.headerEmail, id);
   return { ...getMeta(db, id)!, versioned: false };
 }
 
@@ -383,6 +390,7 @@ export function saveNewVersion(
         archivedVersionId, live.projectId, live.name, live.mime, size, sha256, live.kind, id, live.versionNumber, live.legacyFormat, live.createdAt
       );
       stampVersion(db, archivedVersionId, live.createdBy, (live.versionOrigin as VersionOrigin | null) ?? null);
+      if (live.headerEmail) db.prepare('UPDATE files SET headerEmail = ? WHERE id = ?').run(live.headerEmail, archivedVersionId);
       putBuffer(db, dataDir, id, buf, mime); // disk write is non-tx but idempotent; row upsert is in-tx
       // putBuffer -> upsertRow carries the OLD createdAt forward (it only
       // defaults createdAt for brand-new rows), so a versioned save must
@@ -419,6 +427,7 @@ export function replaceLiveContent(
   db.prepare(`UPDATE files SET mime = ?, size = ?, sha256 = ?, legacyFormat = 'dataurl', createdAt = ? WHERE id = ?`)
     .run(mime, size, sha256, Date.now(), id);
   stampVersion(db, id, createdBy, origin);
+  if (hasFileColumn(db, 'headerEmail')) db.prepare('UPDATE files SET headerEmail = NULL WHERE id = ?').run(id);
   return getMeta(db, id)!;
 }
 

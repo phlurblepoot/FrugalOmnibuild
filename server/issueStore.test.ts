@@ -26,6 +26,19 @@ beforeEach(() => {
 });
 
 describe('issues', () => {
+  it('stores incident facts independently of status and preserves them on legacy edits', () => {
+    const details = { issueType: 'delay', location: 'West gate', occurredOn: '2026-01-31' };
+    const { id } = createIssue(db, 'p1', { title: 'Blocked access', ...details });
+    expect(getIssue(db, id)).toMatchObject(details);
+    saveIssue(db, id, { title: 'Access restored', version: 1 });
+    expect(listIssues(db, 'p1')[0]).toMatchObject(details);
+    saveIssue(db, id, { title: 'Reclassified', version: 2, issueType: 'dispute', location: '', occurredOn: null });
+    expect(getIssue(db, id)).toMatchObject({ issueType: 'dispute', location: null, occurredOn: null });
+    expect(() => saveIssue(db, id, { title: 'Bad input', version: 3, issueType: 'unknown' })).toThrow(ValidationError);
+    expect(() => createIssue(db, 'p1', { title: 'Bad date', occurredOn: '2026-02-30' })).toThrow(ValidationError);
+    expect(getIssue(db, createIssue(db, 'p1', { title: 'From email' }).id).issueType).toBe('general');
+  });
+
   it('numbers issues sequentially per project starting at 1', () => {
     const a = createIssue(db, 'p1', { title: 'A' });
     const b = createIssue(db, 'p1', { title: 'B' });
