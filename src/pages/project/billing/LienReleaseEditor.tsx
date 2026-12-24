@@ -335,7 +335,7 @@ export const LienReleaseEditor: React.FC<{
                 defaultSubject: sendDefaults.subject,
                 defaultBody: `Hello,\n\n${sendDefaults.body}\n\nThank you.`,
                 headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-                defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+                defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
               },
               sendFn: async (fileId, req) => {
                 const result = await sendLienRelease(release.id, { ...itemSendPayload(req), fileId });

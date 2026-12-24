@@ -189,9 +189,11 @@ export const AiaScheduleOfValues: React.FC<{ projectId: string; aiaSettings?: Ai
     if (!projectId) return;
     setBusy(true);
     try {
-      const { added } = await syncChangeOrders(projectId);
+      const { added, updated = 0 } = await syncChangeOrders(projectId);
       reload();
-      toast(added > 0 ? `Added ${added} change-order line${added === 1 ? '' : 's'}` : 'No new change orders to sync', { type: 'success' });
+      toast(added || updated
+        ? `Approved change orders synced. ${added} added, ${updated} updated.`
+        : 'Approved change orders are up to date', { type: 'success' });
     } catch {
       toast('Failed to sync change orders', { type: 'error' });
     } finally {
@@ -485,7 +487,7 @@ export const AiaScheduleOfValues: React.FC<{ projectId: string; aiaSettings?: Ai
         } />
       {locked && (
         <p className="border-b border-edge px-4 py-2 text-xs text-ink-faint">
-          Finalized — reopen to edit lines. Approved change orders can still be synced.
+          Finalized — reopen to edit contract lines. Syncing approved change orders updates existing amounts and recalculates pay applications.
         </p>
       )}
       {showHelp && !locked && (

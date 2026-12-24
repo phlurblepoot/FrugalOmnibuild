@@ -15,7 +15,7 @@ const ALWAYS_EXCLUDED_KINDS = ['plan', 'settings-asset', 'document-template', 'c
 // visibility"). change-order-photo and printout are deliberately NOT here:
 // they carry no dollar figures. payment-attachment is: a check image carries
 // the customer's bank details as well as the amount (migration 43).
-export const NON_ADMIN_EXCLUDED_KINDS = ['invoice', 'payapp-export', 'payapp-pdf', 'change-order', 'lien-release', 'proposal', 'proposal-signed', 'payment-attachment'] as const;
+export const NON_ADMIN_EXCLUDED_KINDS = ['invoice', 'payapp-export', 'payapp-pdf', 'change-order', 'lien-release', 'proposal', 'proposal-signed', 'payment-attachment', 'purchase-order', 'purchase-order-attachment'] as const;
 
 // Generated documents that are nonetheless deletable. Everything else with a
 // sourceType is owned by a record you delete it at (an invoice, an issue, a
@@ -60,6 +60,8 @@ const KIND_LABELS: Record<string, string> = {
   'daily-report-photo': 'Daily Report Photo',
   'email-attachment': 'Email Attachment',
   'payment-attachment': 'Payment Attachment',
+  'purchase-order': 'Purchase Order',
+  'purchase-order-attachment': 'Purchase Order Attachment',
   sketch: 'Sketch',
   'sketch-photo': 'Sketch Reference',
   'sketch-export': 'Sketch Export',
@@ -258,8 +260,8 @@ export function listDocuments(
 // Documents list. Honors the same role-visibility rules as listDocuments.
 // versionOrigin: 'editor' once someone has edited the generated document in
 // ONLYOFFICE since it was last generated (null right after a generate).
-export interface SourceDoc { id: string; name: string | null; mime: string; size: number; createdAt: number; versionNumber: number; versionOrigin: string | null }
-const SOURCE_COLS = 'id, name, mime, size, createdAt, versionNumber, versionOrigin, kind';
+export interface SourceDoc { id: string; name: string | null; mime: string; size: number; createdAt: number; versionNumber: number; versionOrigin: string | null; headerEmail: string | null }
+const SOURCE_COLS = 'id, name, mime, size, createdAt, versionNumber, versionOrigin, headerEmail, kind';
 
 export function findDocumentsBySource(
   db: Database.Database,
@@ -334,6 +336,11 @@ const SIMPLE_RESOLVERS: Record<string, SimpleResolver> = {
     sql: ph => `SELECT id, number FROM lien_releases WHERE id IN (${ph})`,
     label: row => `LR-${row.number ?? '?'}`,
     href: pid => pid ? `/project/${pid}/billing?tab=lien-releases` : null,
+  },
+  'purchase-order': {
+    sql: ph => `SELECT id, number FROM purchase_orders WHERE id IN (${ph})`,
+    label: row => row.number,
+    href: (pid, id) => pid ? `/project/${pid}/purchase-orders?open=${encodeURIComponent(id)}` : null,
   },
   issue: {
     sql: ph => `SELECT id, number FROM issues WHERE id IN (${ph})`,

@@ -10,7 +10,7 @@ import { useItemEmailDefaults } from '../../../hooks/useItemEmailDefaults';
 import { PayAppPdfControls } from './PayAppPdfControls';
 import { LienReleaseLauncher } from './LienReleaseLauncher';
 import { buildAiaXlsxBlob } from './aiaExcel';
-import { resolveAiaExportEnv } from './aiaExportShared';
+import { resolveAiaExportEnv, syncPayAppPdfContact } from './aiaExportShared';
 import { formatMoney, dollarsToCents, centsToDollars } from '../../../utils/money';
 import { formatBillingDate } from '../../../utils/billingDates';
 import { useToast } from '../../../components/Toast';
@@ -246,7 +246,7 @@ export const AiaPayAppEditor: React.FC<{
   // If the admin has configured an app-wide template (settings.aiaTemplateFileId
   // + aiaTemplateMapping) its cells are filled; otherwise the built-in
   // recreation is used, including when a configured template fails to load.
-  const buildPayAppXlsx = async (): Promise<Blob> => {
+  const buildPayAppXlsx = async ({ headerEmail }: { headerEmail?: string } = {}): Promise<Blob> => {
     const saved = await getPayApp(payAppId);
     if (!saved?.app) throw new Error('Pay application not found');
     const env = await resolveAiaExportEnv(saved.app.projectId);
@@ -256,7 +256,7 @@ export const AiaPayAppEditor: React.FC<{
     return buildAiaXlsxBlob({
       projectName: env.project?.name ?? 'Project',
       contractor: env.project?.contractor ?? undefined,
-      company: env.company,
+      company: headerEmail ? { ...env.company, email: headerEmail } : env.company,
       aiaSettings: env.aiaSettings,
       app: saved.app,
       sovLines: env.sovLines,
@@ -322,6 +322,8 @@ export const AiaPayAppEditor: React.FC<{
                 blockedReason: emailDefaults.sendBlockedReason,
                 composer: {
                   title: 'Send pay application',
+                  headerEmailOptions: emailDefaults.headerEmailOptions,
+                  defaultHeaderEmail: emailDefaults.defaultHeaderEmail,
                   defaultTo: emailDefaults.defaultTo || undefined,
                   defaultCc: emailDefaults.defaultCc || undefined,
                   defaultBcc: emailDefaults.defaultBcc || undefined,
@@ -333,7 +335,12 @@ export const AiaPayAppEditor: React.FC<{
                     ? [{ fileId: pdfDoc.file.id, name: pdfDoc.file.name ?? `Pay App #${data.app.number}.pdf`, size: pdfDoc.file.size }]
                     : undefined,
                 },
-                sendFn: (fileId, req) => sendPayApp(data.app.id, { ...itemSendPayload(req), fileId }),
+                sendFn: async (fileId, req) => {
+                  const payload = itemSendPayload(req);
+                  const attachmentFileIds = await syncPayAppPdfContact(data.app.id, pdfDoc.file, payload.attachmentFileIds);
+                  if (attachmentFileIds !== payload.attachmentFileIds) void pdfDoc.refresh();
+                  return sendPayApp(data.app.id, { ...payload, attachmentFileIds, fileId });
+                },
               }}
             />
             <LienReleaseLauncher projectId={data.app.projectId} source={{ sourceType: 'payapp', sourceId: data.app.id }} testId="payapp-lien-release" />
@@ -347,6 +354,7 @@ export const AiaPayAppEditor: React.FC<{
             dirty={dirty}
             save={saveForDocument}
             buildWorkbook={buildPayAppXlsx}
+            defaultHeaderEmail={emailDefaults.defaultHeaderEmail}
             workbookName={`Pay App #${data.app.number} — G702.xlsx`}
             onWorkbookChanged={() => setBarKey(k => k + 1)}
           />

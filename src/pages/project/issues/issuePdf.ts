@@ -2,6 +2,7 @@
 import { jsPDF } from 'jspdf';
 import { drawPhotoGrid, type PdfPhoto } from '../../../utils/pdfPhotos';
 import { Issue } from '../../../utils/store';
+import { issueTypeName } from '../../../../shared/issueTypes';
 import {
   LetterheadContext,
   drawLetterheadHeader,
@@ -60,10 +61,26 @@ export function buildIssuePdf(ctx: IssuePdfContext): Uint8Array {
 
   // Issue heading + status
   doc.setFont('helvetica', 'bold').setFontSize(14).setTextColor(ar, ag, ab);
-  doc.text(issueHeading(ctx.issue), M, y); y += 8;
+  for (const line of doc.splitTextToSize(issueHeading(ctx.issue), W - 2 * M)) {
+    if (y + 18 > bottom) { newPage(); doc.setFont('helvetica', 'bold').setFontSize(14).setTextColor(ar, ag, ab); }
+    doc.text(line, M, y); y += 17;
+  }
+  y -= 9;
   doc.setDrawColor(ar, ag, ab).setLineWidth(1).line(M, y, W - M, y); y += 18;
   doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(120, 120, 120);
-  doc.text(`Status: ${ctx.issue.status}`, M, y); y += 18;
+  const details = [
+    `Type: ${issueTypeName(ctx.issue.issueType)}     Status: ${ctx.issue.status}`,
+    ctx.issue.occurredOn && `Date of incident: ${ctx.issue.occurredOn}`,
+    ctx.issue.location && `Location: ${ctx.issue.location}`,
+  ];
+  for (const detail of details) {
+    if (!detail) continue;
+    for (const line of doc.splitTextToSize(detail, W - 2 * M)) {
+      if (y + 14 > bottom) { newPage(); doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(120, 120, 120); }
+      doc.text(line, M, y); y += 14;
+    }
+  }
+  y += 6;
 
   // Description
   if (ctx.issue.description) {

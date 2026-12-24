@@ -6,7 +6,7 @@ import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutGrid, Ruler, FileText, FolderOpen, ClipboardCheck, StickyNote, Clock,
-  AlertCircle, MessageCircleQuestion, CalendarDays, Mail, DollarSign, SlidersHorizontal,
+  AlertCircle, MessageCircleQuestion, CalendarDays, Mail, DollarSign, SlidersHorizontal, ShoppingCart,
 } from 'lucide-react';
 
 export interface ProjectSection {
@@ -22,6 +22,7 @@ export const PROJECT_SECTIONS: ProjectSection[] = [
   { id: 'overview',  label: 'Overview',           Icon: LayoutGrid,  path: '',           match: (p, b) => p === b },
   { id: 'takeoff',   label: 'Takeoff & Estimate', Icon: Ruler,       path: '/takeoff',   match: (p, b) => p.startsWith(`${b}/takeoff`) || p.startsWith(`${b}/page/`) },
   { id: 'proposal',  label: 'Proposal',           Icon: FileText,    path: '/proposal',  match: (p, b) => p.startsWith(`${b}/proposal`), adminOnly: true },
+  { id: 'purchase-orders', label: 'Purchase Orders', Icon: ShoppingCart, path: '/purchase-orders', match: (p, b) => p.startsWith(`${b}/purchase-orders`), adminOnly: true },
   { id: 'documents', label: 'Documents',          Icon: FolderOpen,  path: '/documents', match: (p, b) => p.startsWith(`${b}/documents`) },
   { id: 'punch',     label: 'Punch & Checklists', Icon: ClipboardCheck, path: '/punch',  match: (p, b) => p.startsWith(`${b}/punch`) },
   { id: 'notes',     label: 'Notes',              Icon: StickyNote,  path: '/notes',     match: (p, b) => p.startsWith(`${b}/notes`) },

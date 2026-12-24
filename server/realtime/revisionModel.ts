@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { comparePlanSets } from '../../shared/planSetOrder';
 
 // Server-side port of the plan-set revision model in src/utils/planSets.ts
 // (computeRevisionModel / effectiveSheetId). Lets measurement-mutating ops be
@@ -40,18 +41,6 @@ const parsePlanSetOrderFields = (attrsJson: string | null): PlanSetOrderFields =
   return { date, createdAt };
 };
 
-// Same comparator as src/utils/planSets.ts comparePlanSets: order by ISO date
-// when both sets have one and they differ, else by createdAt. This must be
-// re-derived live from attrs rather than read off the persisted sortOrder
-// column: PlanSetManager lets a set's date be edited in place without moving
-// it within the array (see ProjectView's plan-set update handler), so after
-// such an edit sortOrder alone would go stale relative to the client, which
-// re-sorts by this comparator on every read.
-const comparePlanSetOrderFields = (a: PlanSetOrderFields, b: PlanSetOrderFields): number => {
-  if (a.date && b.date && a.date !== b.date) return a.date < b.date ? -1 : 1;
-  return a.createdAt - b.createdAt;
-};
-
 // Durable logical-sheet identity, ported from planSets.ts effectiveSheetId.
 // Prefers the explicit sheetId (migration 15 backfill, carried in the page's
 // attrs JSON); falls back to a stable key derived from the normalized page
@@ -91,7 +80,7 @@ export function isPageSuperseded(db: Database.Database, projectId: string, pageI
     .all(projectId) as { id: string; attrs: string | null }[];
   const orderedPlanSetIds = planSetRows
     .map(ps => ({ id: ps.id, ...parsePlanSetOrderFields(ps.attrs) }))
-    .sort(comparePlanSetOrderFields)
+    .sort(comparePlanSets)
     .map(ps => ps.id);
   const rankByPlanSetId = new Map<string, number>();
   orderedPlanSetIds.forEach((id, i) => rankByPlanSetId.set(id, i));

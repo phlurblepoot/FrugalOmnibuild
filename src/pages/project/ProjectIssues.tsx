@@ -10,10 +10,12 @@ import { useToast } from '../../components/Toast';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { useLiveQuery } from '../../hooks/useLiveQuery';
 import {
-  Button, Card, CardBody, EmptyState, Field, Input, Skeleton, Table, TBody, TD, TH, THead, TR,
+  Button, Card, CardBody, EmptyState, Field, Input, Select, Skeleton, Table, TBody, TD, TH, THead, TR,
 } from '../../components/ui';
 import { IssueStatusPill } from '../../components/ui/IssueStatusPill';
 import { IssueEditor } from './issues/IssueEditor';
+import { IssueTypeSelect } from './issues/IssueTypeSelect';
+import { ISSUE_TYPES, issueTypeName, type IssueType } from '../../../shared/issueTypes';
 import { EditingChip } from '../../components/EditingChip';
 import { useGeneratedDocuments } from '../../hooks/useGeneratedDocument';
 import { useReplyFlags } from '../../hooks/useReplyFlags';
@@ -36,6 +38,9 @@ export const ProjectIssues: React.FC = () => {
   // typed draft alone.
   const [editorSeq, setEditorSeq] = useState(0);
   const [newTitle, setNewTitle] = useState('');
+  const [newType, setNewType] = useState<IssueType>('general');
+  const [filter, setFilter] = useState('');
+  const [creating, setCreating] = useState(false);
 
   const load = () => {
     if (!projectId) return;
@@ -46,6 +51,7 @@ export const ProjectIssues: React.FC = () => {
   // One batched by-source lookup for the whole list: each row shows whether its
   // issue report exists and is still current.
   const rows = issues ?? [];
+  const visibleRows = filter ? rows.filter(i => (i.issueType ?? 'general') === filter) : rows;
   const docs = useGeneratedDocuments({
     sourceType: 'issue',
     kind: 'issue-report',
@@ -80,13 +86,18 @@ export const ProjectIssues: React.FC = () => {
     try { setEditing(await getIssue(id)); } catch { toast('Failed to open issue', { type: 'error' }); }
   };
   const addIssue = async () => {
+    if (creating) return;
     if (!projectId || !newTitle.trim()) { toast('Enter a title', { type: 'warning' }); return; }
+    setCreating(true);
     try {
-      const r = await createIssue(projectId, { title: newTitle.trim() });
+      const r = await createIssue(projectId, { title: newTitle.trim(), issueType: newType });
       setNewTitle('');
-      setEditing(await getIssue(r.id));
+      setNewType('general');
+      setFilter('');
       load();
+      await openIssue(r.id);
     } catch { toast('Failed to create issue', { type: 'error' }); }
+    finally { setCreating(false); }
   };
   const removeIssue = async (id: string) => {
     if (!(await confirm({ title: 'Delete issue?', message: 'This permanently removes the issue.', tone: 'danger', confirmLabel: 'Delete' }))) return;
@@ -95,34 +106,51 @@ export const ProjectIssues: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 md:px-8">
-      <h1 className="mb-4 text-xl font-bold text-ink">Issues</h1>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold text-ink">Issues</h1>
+        {rows.length > 0 && (
+          <Select aria-label="Filter by issue type" className="max-w-full sm:max-w-64" value={filter} onChange={e => setFilter(e.target.value)}>
+            <option value="">All issue types ({rows.length})</option>
+            {Object.entries(ISSUE_TYPES).map(([key, label]) => {
+              const count = rows.filter(i => (i.issueType ?? 'general') === key).length;
+              return count || key === filter ? <option value={key} key={key}>{label} ({count})</option> : null;
+            })}
+          </Select>
+        )}
+      </div>
 
       <Card className="mb-5">
         <CardBody>
-          <div className="flex flex-wrap items-end gap-2">
+          <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_16rem_auto]">
             <Field label="New issue" htmlFor="new-iss">
               <Input id="new-iss" value={newTitle} onChange={e => setNewTitle(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') addIssue(); }}
-                placeholder="Short description of the deficiency" className="flex-1 min-w-[12rem] w-full sm:w-auto" />
+                placeholder="What happened on site?" className="w-full" />
             </Field>
-            <Button onClick={addIssue}><Plus size={15} />Add issue</Button>
+            <Field label="Issue type" htmlFor="new-iss-type">
+              <IssueTypeSelect id="new-iss-type" value={newType} onChange={setNewType} />
+            </Field>
+            <Button onClick={addIssue} disabled={creating}><Plus size={15} />Add issue</Button>
           </div>
         </CardBody>
       </Card>
 
       {issues === null ? (
         <div className="space-y-2">{[0, 1, 2].map(i => <Skeleton key={i} className="h-10" />)}</div>
-      ) : issues.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <EmptyState icon={<AlertCircle size={22} />} title="No issues yet"
-          description="Log deficiencies or observations here — add photos and send a report to the contractor." />
+          description={rows.length ? 'Choose another type or view all issues.' : 'Document site conditions, dates and impacts. Attach photos or PDFs and send a report.'} />
       ) : (
         <Table>
-          <THead><TR><TH>#</TH><TH>Title</TH><TH>Status</TH><TH>Photos</TH><TH></TH></TR></THead>
+          <THead><TR><TH>#</TH><TH>Title</TH><TH>Type</TH><TH>Status</TH><TH>Photos</TH><TH></TH></TR></THead>
           <TBody>
-            {issues.map(iss => (
+            {visibleRows.map(iss => (
               <TR key={iss.id} interactive onClick={() => openIssue(iss.id)}>
                 <TD className="font-mono text-xs text-ink-soft">{issueNo(iss.number)}</TD>
                 <TD className="font-medium text-ink"><span className="inline-flex items-center gap-1.5">{iss.title || '(untitled)'}<EditingChip type="issue" id={iss.id} />{replyFlags.has(iss.id) && <ReplyFlagChip data-testid={`issue-reply-flag-${iss.id}`} />}</span></TD>
+                <TD><span className="text-xs font-medium text-ink-soft">{issueTypeName(iss.issueType)}</span>
+                  {iss.occurredOn && <span className="block text-xs text-ink-faint">{iss.occurredOn}</span>}
+                </TD>
                 <TD><IssueStatusPill status={iss.status} /></TD>
                 <TD className="text-ink-soft">{iss.photoCount > 0 ? <span className="inline-flex items-center gap-1"><ImageIcon size={13} />{iss.photoCount}</span> : '—'}</TD>
                 <TD onClick={e => e.stopPropagation()}>

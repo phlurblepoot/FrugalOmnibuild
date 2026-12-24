@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -29,10 +29,13 @@ describe('MailCrypto', () => {
   });
   it('generates data/mail.key with mode 0600 when env is unset and reuses it', () => {
     const dir = tmp();
+    const chmod = vi.spyOn(fs, 'chmodSync');
+    onTestFinished(() => chmod.mockRestore());
     const c1 = loadMailCrypto(dir, {} as any);
     const keyPath = path.join(dir, 'mail.key');
     expect(fs.existsSync(keyPath)).toBe(true);
-    expect(fs.statSync(keyPath).mode & 0o777).toBe(0o600);
+    expect(chmod).toHaveBeenCalledWith(keyPath, 0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(keyPath).mode & 0o777).toBe(0o600);
     const sealed = c1.seal({ v: 2 });
     const c2 = loadMailCrypto(dir, {} as any);
     expect(c2.open(sealed)).toEqual({ v: 2 });

@@ -83,7 +83,7 @@ export function createWebhookRateLimit(max: number = WEBHOOK_RATE_LIMIT_PER_MIN,
 }
 
 // The runtime twin of the ItemType union — typed as ItemType[] so a typo here is a compile error.
-const ITEM_TYPES: readonly ItemType[] = ['proposal', 'invoice', 'changeOrder', 'lienRelease', 'payApp', 'issue', 'rfi', 'dailyReport', 'punch', 'task', 'project', 'customer'];
+const ITEM_TYPES: readonly ItemType[] = ['proposal', 'invoice', 'changeOrder', 'lienRelease', 'purchaseOrder', 'payApp', 'issue', 'rfi', 'dailyReport', 'punch', 'task', 'project', 'customer'];
 const isItemType = (v: unknown): v is ItemType => typeof v === 'string' && (ITEM_TYPES as readonly string[]).includes(v);
 
 const ACTIONS = ['read', 'unread', 'star', 'unstar', 'archive', 'trash', 'move'] as const;
@@ -599,11 +599,18 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
     res.json(db.prepare('SELECT * FROM mail_folders WHERE accountId = ? ORDER BY sortOrder, name').all(a.id));
   });
 
-  const linksFor = (keys: string[]): Map<string, any[]> => {
+  const visibleLink = (req: express.Request, type: ItemType) => type !== 'purchaseOrder' || userOf(req).role === 'admin';
+  const linksFor = (req: express.Request, keys: string[]): Map<string, any[]> => {
     const out = new Map<string, any[]>();
     if (!keys.length) return out;
     const rows = db.prepare(`SELECT id, threadKey, itemType, itemId, projectId, customerId FROM mail_thread_links WHERE threadKey IN (${keys.map(() => '?').join(',')})`).all(...keys) as any[];
-    for (const l of rows) { const withLabel = { ...l, label: resolveLinkLabel(db, l.itemType, l.itemId) }; const arr = out.get(l.threadKey) ?? []; arr.push(withLabel); out.set(l.threadKey, arr); }
+    for (const l of rows) {
+      if (!visibleLink(req, l.itemType)) continue;
+      const withLabel = { ...l, label: resolveLinkLabel(db, l.itemType, l.itemId) };
+      const arr = out.get(l.threadKey) ?? [];
+      arr.push(withLabel);
+      out.set(l.threadKey, arr);
+    }
     return out;
   };
   const lastSnippet = db.prepare('SELECT snippet FROM mail_messages WHERE accountId = ? AND threadKey = ? ORDER BY date DESC LIMIT 1');
@@ -660,7 +667,7 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
     const rows = db.prepare(`SELECT * FROM mail_threads t WHERE ${where.join(' AND ')} ORDER BY t.lastDate DESC LIMIT ?`).all(...params, limit + 1) as any[];
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
-    const links = linksFor(page.map(p => p.threadKey));
+    const links = linksFor(req, page.map(p => p.threadKey));
     res.json({ threads: page.map(t => threadRow(t, links)), hasMore, indexedSince: a.indexedSince });
   });
 
@@ -670,8 +677,9 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
     const t = db.prepare('SELECT * FROM mail_threads WHERE accountId = ? AND threadKey = ?').get(a.id, req.params.threadKey) as any;
     if (!t) return res.status(404).json({ error: 'Thread not found' });
     const messages = (db.prepare('SELECT * FROM mail_messages WHERE accountId = ? AND threadKey = ? ORDER BY date').all(a.id, t.threadKey) as any[]).map(parseRow);
-    const threadLinks = listLinksForThread(db, t.threadKey).map(l => ({ ...l, label: resolveLinkLabel(db, l.itemType, l.itemId) }));
-    res.json({ thread: threadRow(t, linksFor([t.threadKey])), messages, links: threadLinks });
+    const threadLinks = listLinksForThread(db, t.threadKey).filter(l => visibleLink(req, l.itemType))
+      .map(l => ({ ...l, label: resolveLinkLabel(db, l.itemType, l.itemId) }));
+    res.json({ thread: threadRow(t, linksFor(req, [t.threadKey])), messages, links: threadLinks });
   });
 
   // A message the provider could not name yet (see Envelope.replacesProviderMessageId):
@@ -979,7 +987,20 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
   });
 
   // ── send / drafts / uploads / provider search ──
-  app.post('/api/mail/send', authenticateToken, async (req, res) => {
+  // Check actual file metadata for drafts and messages, including files
+  // attached from Documents without an explicit purchase-order link.
+  const checkOrderFiles: express.RequestHandler = (req, res, next) => {
+    if (userOf(req).role !== 'admin' && Array.isArray(req.body?.attachments)) {
+      for (const entry of req.body.attachments) {
+        if (typeof entry?.fileId === 'string' && db.prepare("SELECT 1 FROM files WHERE id = ? AND kind IN ('purchase-order','purchase-order-attachment')").get(entry.fileId)) {
+          res.status(403).json({ error: 'Only admins can email purchase order files.' });
+          return;
+        }
+      }
+    }
+    next();
+  };
+  app.post('/api/mail/send', authenticateToken, checkOrderFiles, async (req, res) => {
     const b = req.body ?? {};
     // Validate the item tags BEFORE the provider is handed the message: an unknown
     // itemType reaches resolveChain/applySendEffects only after the mail is already
@@ -990,6 +1011,18 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
       ...(Array.isArray(b.attachments) ? b.attachments : []).map((a: any) => a?.itemType).filter((t: unknown) => t !== undefined && t !== null),
     ];
     if (tagged.some(t => !isItemType(t))) return res.status(400).json({ error: 'Invalid itemType' });
+    if (tagged.includes('purchaseOrder') && userOf(req).role !== 'admin') {
+      return res.status(403).json({ error: 'Only admins can email purchase orders.' });
+    }
+    for (const attachment of Array.isArray(b.attachments) ? b.attachments : []) {
+      if (attachment?.itemType !== 'purchaseOrder') continue;
+      const current = typeof attachment.itemId === 'string' && typeof attachment.fileId === 'string' &&
+        db.prepare(`SELECT 1 FROM purchase_orders p JOIN files f ON f.sourceId = p.id AND f.projectId = p.projectId
+          WHERE p.id = ? AND f.id = ? AND f.sourceType = 'purchase-order' AND f.kind = 'purchase-order'
+            AND f.parentFileId IS NULL AND f.createdAt >= p.updatedAt AND COALESCE(f.versionOrigin, '') != 'restore'`)
+          .get(attachment.itemId, attachment.fileId);
+      if (!current) return res.status(409).json({ error: 'The purchase order changed. Regenerate the PDF before sending.' });
+    }
     // sessionId comes from the header, never the body — the sender's own tab is
     // identified by the request, not by what it claims.
     try { res.json(await send(ctx, userOf(req), { ...b, sessionId: req.get('x-session-id') || undefined })); }
@@ -1016,13 +1049,13 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
     r.usedUploads.forEach(id => touchUpload(ctx.dataDir, id));
     return r.attachments;
   };
-  app.post('/api/mail/drafts', authenticateToken, async (req, res) => {
+  app.post('/api/mail/drafts', authenticateToken, checkOrderFiles, async (req, res) => {
     const a = owned(req, String(req.body?.accountId));
     if (!a) return res.status(404).json({ error: 'Account not found' });
     try { const r = await providerFor(a.id).saveDraft(draftMsg(req, a, req.body, draftAttachments(req.body))); res.json({ draftId: r.providerMessageId }); }
     catch (e) { fail(res, e, 'Draft save failed'); }
   });
-  app.put('/api/mail/drafts/:id', authenticateToken, async (req, res) => {
+  app.put('/api/mail/drafts/:id', authenticateToken, checkOrderFiles, async (req, res) => {
     const a = owned(req, String(req.body?.accountId));
     if (!a) return res.status(404).json({ error: 'Account not found' });
     try { const r = await providerFor(a.id).saveDraft(draftMsg(req, a, req.body, draftAttachments(req.body)), req.params.id); res.json({ draftId: r.providerMessageId }); }
@@ -1180,6 +1213,7 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
   // nothing and starved the cross-user thread-open flow (#5) of the subject/participants
   // it needs to resolve or to render the reference card.
   app.get('/api/mail/links', authenticateToken, (req, res) => {
+    if (req.query.itemType === 'purchaseOrder' && userOf(req).role !== 'admin') return res.sendStatus(403);
     const { itemType, itemId } = req.query;
     if (!isItemType(itemType)) return res.status(400).json({ error: 'Unknown itemType' });
     if (typeof itemId !== 'string' || !itemId) return res.status(400).json({ error: 'itemId is required' });
@@ -1187,6 +1221,7 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
   });
 
   app.post('/api/mail/links', authenticateToken, (req, res) => {
+    if (req.body?.itemType === 'purchaseOrder' && userOf(req).role !== 'admin') return res.sendStatus(403);
     const b = req.body ?? {};
     if (!b.threadKey || !b.itemId) return res.status(400).json({ error: 'threadKey, itemType, itemId required' });
     if (!isItemType(b.itemType)) return res.status(400).json({ error: 'Unknown itemType' });
@@ -1223,6 +1258,7 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
    * link's reply state must not flag an item the newest link doesn't.
    */
   app.get('/api/mail/reply-flags', authenticateToken, (req, res) => {
+    if (req.query.itemType === 'purchaseOrder' && userOf(req).role !== 'admin') return res.sendStatus(403);
     const { itemType, itemIds: rawIds } = req.query;
     if (!isItemType(itemType)) return res.status(400).json({ error: 'Unknown itemType' });
     if (typeof rawIds !== 'string' || !rawIds) return res.status(400).json({ error: 'itemIds is required' });
@@ -1282,6 +1318,7 @@ export function registerMailRoutes(app: express.Express, deps: MailRouteDeps): v
       ORDER BY l.createdAt, l.rowid`).all(filterValue) as any[];
     const byKey = new Map<string, any>();
     for (const l of rows) {
+      if (!visibleLink(req, l.itemType)) continue;
       let t = byKey.get(l.threadKey);
       if (!t) {
         t = {

@@ -49,6 +49,15 @@ const renderForm = (payApps: AiaPayApp[], over: Partial<AiaSettings> = {}) =>
   );
 
 describe('AiaSettingsForm — retainage mode change', () => {
+  it('sends explicit clears for previously saved names and dates', async () => {
+    renderForm([], { ownerName: 'Example Owner', contractDate: '2026-01-01' });
+    fireEvent.change(screen.getByLabelText('Owner name'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Contract date'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(saveAiaSettings).toHaveBeenCalledWith('p1',
+      expect.objectContaining({ ownerName: '', contractDate: '' })));
+  });
+
   it('confirms before a mode change that would recompute existing applications', async () => {
     renderForm([mkApp(), mkApp({ id: 'app2', number: 2, status: 'draft' })]);
 

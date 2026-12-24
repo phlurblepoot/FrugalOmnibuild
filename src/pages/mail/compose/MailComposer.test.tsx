@@ -115,6 +115,43 @@ describe('itemTypeFromSource', () => {
 });
 
 describe('MailComposer', () => {
+  it('prefers the configured sending account to the current folder and preserves a manual switch', async () => {
+    const onFromChange = vi.fn();
+    const accounts = [
+      account({ isDefault: 0 }),
+      account({ id: 'a3', status: 'syncing', emailAddress: 'estimator@example.com', signatureHtml: 'Estimator' }),
+    ];
+    setup({ accounts, onFromChange });
+    const from = screen.getByLabelText('From');
+    await waitFor(() => expect(from).toHaveValue('a3'));
+    expect(body().value).toContain('Estimator');
+    fireEvent.change(from, { target: { value: 'a1' } });
+    expect(onFromChange).toHaveBeenCalledWith(accounts[0].emailAddress);
+    addTo('customer@example.com');
+    await act(async () => { fireEvent.click(sendBtn()); });
+    expect(h.send.mock.calls[0][0].accountId).toBe('a1');
+  });
+
+  it('uses the default sender on a reply and keeps the original thread and recipient', async () => {
+    setup({
+      accounts: [account({ isDefault: 0 }), account({ id: 'a3', emailAddress: 'estimator@example.com' })],
+      mode: 'reply',
+      replyTo: { accountId: 'a1', threadKey: 'tk-1', message: msg(), bodyHtml: '<p>Hello</p>' },
+    });
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('a3'));
+    await act(async () => { fireEvent.click(sendBtn()); });
+    expect(h.send.mock.calls[0][0]).toMatchObject({
+      accountId: 'a3', to: [{ addr: 'bob@acme.com' }], replyTo: { accountId: 'a1', threadKey: 'tk-1' },
+    });
+  });
+
+  it('picks the usable default when accounts arrive after the composer opens', async () => {
+    const { props, rerender } = setup({ accounts: [] });
+    const accounts = [account({ isDefault: 0 }), account({ id: 'a3' })];
+    rerender(<MailComposer {...props} accounts={accounts} />);
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('a3'));
+  });
+
   it('prefills Cc from the always-CC preference and reveals the Cc row', async () => {
     h.getAlwaysCc.mockResolvedValue('office@birchwoodplaster.example, boss@birchwoodplaster.example');
     setup();

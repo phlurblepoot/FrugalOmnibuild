@@ -177,7 +177,7 @@ export const ProjectPunch: React.FC = () => {
               defaultSubject: `Punch List Report — ${summary?.name || 'Project'}`,
               defaultBody: `Hello,\n\nPlease find attached the punch list report for ${summary?.name || 'the project'}.\n\nThank you.`,
               headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-              defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+              defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
             },
             sendFn: async (fileId, req) => {
               if (!projectId) return;

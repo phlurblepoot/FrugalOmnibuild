@@ -12,6 +12,7 @@ import {
 } from '../../utils/store';
 import { useToast } from '../../components/Toast';
 import { mailApi } from '../../utils/mailApi';
+import { listPurchaseOrders } from '../../utils/purchaseOrdersApi';
 import { Button, Field, Modal, Select } from '../../components/ui';
 import { itemTypeLabel } from './mailFormat';
 import type { ItemType } from './types';
@@ -27,7 +28,7 @@ const TABS: { mode: Mode; label: string }[] = [
 /** The linkable item types minus 'project'/'customer' — those two have their
  *  own top-level tabs instead of living behind the project→type→item drill. */
 const DRILL_TYPES: ItemType[] = [
-  'proposal', 'invoice', 'changeOrder', 'payApp', 'issue', 'rfi', 'dailyReport', 'punch', 'task',
+  'proposal', 'invoice', 'changeOrder', 'purchaseOrder', 'payApp', 'issue', 'rfi', 'dailyReport', 'punch', 'task',
 ];
 
 interface PickableItem { id: string; label: string; }
@@ -38,6 +39,9 @@ interface PickableItem { id: string; label: string; }
 // server's resolved label byte-for-byte; the chip that appears after linking
 // shows the real server label).
 const ITEM_FETCHERS: Partial<Record<ItemType, (projectId: string) => Promise<PickableItem[]>>> = {
+  purchaseOrder: async projectId => (await listPurchaseOrders(projectId)).map(
+    order => ({ id: order.id, label: order.number + ' — ' + order.supplier })
+  ),
   proposal: async projectId => (await getProposals(projectId)).map(
     p => ({ id: p.id, label: `Proposal #${p.number}${p.title ? ` — ${p.title}` : ''}` })
   ),
@@ -232,7 +236,8 @@ export const LinkPickerModal: React.FC<{
               <Field label="Type" htmlFor="link-item-type">
                 <Select id="link-item-type" value={itemType} onChange={e => changeDrillType(e.target.value)}>
                   <option value="">— select a type —</option>
-                  {DRILL_TYPES.map(t => <option key={t} value={t}>{itemTypeLabel(t)}</option>)}
+                  {DRILL_TYPES.filter(t => t !== 'purchaseOrder' || JSON.parse(localStorage.getItem('user') || '{}').role === 'admin')
+                    .map(t => <option key={t} value={t}>{itemTypeLabel(t)}</option>)}
                 </Select>
               </Field>
             )}

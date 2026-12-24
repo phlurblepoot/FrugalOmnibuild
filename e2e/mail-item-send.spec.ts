@@ -74,7 +74,8 @@ test('RFI Email: prefilled composer, send stamps Sent + links a thread, second s
   const rfi = await seedRfi(request, token, projectId, rfiTitle);
 
   await resetMailAccounts(request, token);
-  const { accountId } = await connectFakeAccount(request, token, { emailAddress: `rfi-send-${short}@e2e.test` });
+  const senderEmail = `rfi-send-${short}@e2e.test`;
+  const { accountId } = await connectFakeAccount(request, token, { emailAddress: senderEmail });
 
   await authedPage.goto(`/project/${projectId}/rfis`);
   await authedPage.getByRole('row').filter({ hasText: rfiTitle }).click();
@@ -94,6 +95,8 @@ test('RFI Email: prefilled composer, send stamps Sent + links a thread, second s
   // Prefilled from the project's contact email, with the not-yet-built RFI PDF
   // shown as the fixed primary attachment.
   await expect(composer.getByTestId('recipient-pill')).toContainText(gcEmail);
+  await expect(authedPage.getByRole('combobox', { name: 'From', exact: true })).toHaveValue(accountId);
+  await expect(composer.getByLabel('Document shows email:')).toHaveValue(senderEmail);
   await expect(composer.getByTestId('primary-attachment-chip')).toContainText(`RFI-${rfi.padded}.pdf`);
   // Nothing has been emailed yet, so there is no thread to reply into.
   await expect(composer.getByRole('radio', { name: /Reply in existing thread/ })).toHaveCount(0);
@@ -106,6 +109,15 @@ test('RFI Email: prefilled composer, send stamps Sent + links a thread, second s
   await expect(editor.getByRole('button', { name: 'Sent', exact: true })).toBeVisible();
   const rfiAfterSend = await (await request.get(`/api/rfis/${rfi.id}`, { headers: auth })).json();
   expect(rfiAfterSend.status).toBe('sent');
+  const stored = await request.get('/api/documents/by-source', {
+    headers: auth, params: { sourceType: 'rfi', kind: 'rfi', sourceId: rfi.id },
+  });
+  expect(stored.ok()).toBeTruthy();
+  const doc = await stored.json();
+  expect(doc.headerEmail).toBe(senderEmail);
+  const pdf = await request.get(`/api/files/${doc.id}/content`, { headers: auth });
+  // The fixture has no attachments, so the uncompressed jsPDF header text is intact.
+  expect((await pdf.body()).toString('latin1')).toContain(`(${senderEmail}) Tj`);
   // markRfiSent bumps updatedAt AFTER the PDF was persisted, so the stored
   // document is legitimately behind the record now.
   await expect(authedPage.getByTestId('doc-status')).toHaveText('PDF out of date');

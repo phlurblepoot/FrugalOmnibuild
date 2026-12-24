@@ -276,7 +276,7 @@ export const DailyReportEditor: React.FC<{
                 defaultSubject: `${dailyReportTitle(report)} — ${projectName}`,
                 defaultBody: `Hello,\n\nPlease find attached the daily report for ${formatReportDate(report.reportDate)}${report.crewName ? ` (${report.crewName})` : ''} on ${projectName}.\n\nThank you.`,
                 headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-                defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+                defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
               },
               sendFn: async (fileId, req) => {
                 const result = await sendDailyReport(report.id, { ...itemSendPayload(req), fileId });

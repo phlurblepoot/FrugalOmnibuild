@@ -64,6 +64,12 @@ Measurements group under named takeoffs with a colour, a price and a running tot
 
 ### Project management
 
+**Purchase orders.** Project admins can create a supplier order, enter materials with quantities and unit costs, and download the order as a PDF. Record partial deliveries and supplier invoices against the same lines. Attach photos or PDFs to each record. The materials table shows ordered, delivered, outstanding and invoiced quantities. Supplier invoices track purchasing costs separately from invoices you send to your customers.
+
+**Field records.** Choose an issue type such as delay, damage, maintenance or dispute. Add the incident date, location, notes, photos and attachments. The project list filters by issue type and the report PDF includes the incident details.
+
+**Document scanning.** In Documents, choose **Scan PDF** to take a photo or select an existing image. Check the detected corners, drag to adjust, then choose **Use page**. Add more pages, put them in order and create one PDF. Cropping and PDF creation happen on your device. The upload step sends the finished PDF.
+
 **Projects and stages.** A project is either Bidding or In Progress; archiving and marking a bid lost are separate actions. The Projects page lists them by stage, with a Recent / Favorites row at the top. Star a project to keep it there.
 
 ![The projects list with its Recent row](docs/screenshots/projects.png)

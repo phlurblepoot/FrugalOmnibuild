@@ -80,6 +80,13 @@ const setPlanSetDate = (planSetId: string, date: string) => {
 };
 
 describe('isPageSuperseded — plan-set date re-ranking', () => {
+  it('keeps the last dated sheet editable even if an undated sheet was added later', () => {
+    seed();
+    setPlanSetDate('s1', '2026-04-01');
+    expect(isPageSuperseded(db, 'pr1', 'a1')).toBe(false);
+    expect(isPageSuperseded(db, 'pr1', 'a2')).toBe(true);
+  });
+
   it('case 7: ranks plan sets by date live (like the client comparator), not by frozen sortOrder', () => {
     createProject(db, {
       id: 'pr2', name: 'P2', createdAt: 1,

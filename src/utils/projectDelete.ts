@@ -11,6 +11,7 @@ const KIND_LABELS: [kind: string, one: string, many: string][] = [
   ['planPages', 'plan page', 'plan pages'],
   ['measurements', 'measurement', 'measurements'],
   ['proposals', 'proposal', 'proposals'],
+  ['purchaseOrders', 'purchase order', 'purchase orders'],
   ['invoices', 'invoice', 'invoices'],
   ['payments', 'payment', 'payments'],
   ['changeOrders', 'change order', 'change orders'],

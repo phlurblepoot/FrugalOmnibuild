@@ -43,6 +43,17 @@ beforeEach(() => {
 });
 
 describe('UploadDocumentsModal', () => {
+  it('retains pending files and the project when a scan is canceled', () => {
+    renderModal([pdf('ticket.pdf')]);
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'proj1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Scan PDF' }));
+    expect(screen.getByTestId('scan-library')).toHaveAttribute('accept', 'image/*');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Project')).toHaveValue('proj1');
+    expect(screen.getByText('ticket.pdf')).toBeInTheDocument();
+    expect(saveBinaryFile).not.toHaveBeenCalled();
+  });
+
   it('opens dropped photos with the shared Type set to Photo, and uploads what the select shows', async () => {
     renderModal([png('a.png'), png('b.png')]);
     expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('photo');

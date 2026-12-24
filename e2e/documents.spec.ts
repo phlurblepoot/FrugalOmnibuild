@@ -280,10 +280,11 @@ test('archive: a row leaves the default view, appears under Archived, restore re
   await expect(rowFor(authedPage, name)).toHaveCount(1);
 });
 
-test('project Documents nav lands on the global page pre-filtered to that project', async ({
+test('project Documents nav stays in the project and lists only its documents', async ({
   authedPage, request, apiToken,
 }) => {
-  const seeded = await seedCustomerWithPortfolio(request, apiToken.token);
+  const seeded = await seedDocumentsPortfolio(request, apiToken.token);
+  const other = await seedDocumentsPortfolio(request, apiToken.token);
 
   await authedPage.goto(`/project/${seeded.inProgressProjectId}`);
   // Project sections render as buttons in the horizontal tab bar (rehaul
@@ -291,10 +292,11 @@ test('project Documents nav lands on the global page pre-filtered to that projec
   // nav landmark since the global sidebar has its own "Documents" button too.
   await authedPage.getByRole('navigation', { name: 'Project sections' }).getByRole('button', { name: 'Documents' }).click();
 
-  await expect(authedPage).toHaveURL(new RegExp(`/documents\\?projectIds=${seeded.inProgressProjectId}$`));
-  // A single selected project shows its own name as the dropdown summary
-  // (MultiSelectDropdown.tsx: selected.length === 1 -> option label).
-  await expect(authedPage.getByTestId('doc-filter-project')).toContainText(seeded.inProgressProjectName);
+  await expect(authedPage).toHaveURL(new RegExp(`/project/${seeded.inProgressProjectId}/documents$`));
+  await expect(authedPage.getByTestId('doc-filter-project')).toHaveCount(0);
+  await expect(tableRows(authedPage)).toHaveCount(4);
+  await expect(rowFor(authedPage, seeded.invoiceFileName)).toBeVisible();
+  await expect(rowFor(authedPage, other.invoiceFileName)).toHaveCount(0);
 });
 
 test('non-admin: billing kinds are absent, printout stays visible, page loads clean', async ({

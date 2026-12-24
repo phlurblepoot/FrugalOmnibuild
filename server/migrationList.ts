@@ -5,6 +5,7 @@ import type { Migration } from './migrations';
 import { parseDataUrl } from './files';
 import { writeFileContent } from './fileStore';
 import { decomposeProject } from './projectStore';
+import { purchaseOrderMigration } from './purchaseOrderMigration';
 
 export const migrations: Migration[] = [
   {
@@ -2158,6 +2159,27 @@ export const migrations: Migration[] = [
       const cols = (db.prepare(`PRAGMA table_info(lien_releases)`).all() as any[]).map((c: any) => c.name);
       if (!cols.includes('lienorEntityType')) db.exec(`ALTER TABLE lien_releases ADD COLUMN lienorEntityType TEXT;`);
       if (!cols.includes('lienorState')) db.exec(`ALTER TABLE lien_releases ADD COLUMN lienorState TEXT;`);
+    },
+  },
+  purchaseOrderMigration,
+  {
+    version: 52,
+    name: 'issue-types',
+    up({ db }) {
+      const columns = db.prepare('PRAGMA table_info(issues)').all() as { name: string }[];
+      if (!columns.some(c => c.name === 'issueType')) {
+        db.exec("ALTER TABLE issues ADD COLUMN issueType TEXT NOT NULL DEFAULT 'general'");
+      }
+      if (!columns.some(c => c.name === 'occurredOn')) db.exec('ALTER TABLE issues ADD COLUMN occurredOn TEXT');
+      if (!columns.some(c => c.name === 'location')) db.exec('ALTER TABLE issues ADD COLUMN location TEXT');
+    },
+  },
+  {
+    version: 53,
+    name: 'generated-document-header-email',
+    up({ db }) {
+      const columns = db.prepare('PRAGMA table_info(files)').all() as { name: string }[];
+      if (!columns.some(c => c.name === 'headerEmail')) db.exec('ALTER TABLE files ADD COLUMN headerEmail TEXT');
     },
   },
 ];

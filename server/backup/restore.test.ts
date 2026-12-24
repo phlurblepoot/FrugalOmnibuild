@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -50,13 +50,17 @@ describe('restoreSnapshot', () => {
     const dst = tmp('ft-dst-');
     fs.writeFileSync(path.join(dst, 'mail.key'), 'fresh-key\n'); fs.writeFileSync(path.join(dst, 'app.db'), 'fresh-db');
     const closeDb = vi.fn(); const exit = vi.fn();
+    const chmod = vi.spyOn(fs, 'chmodSync');
+    onTestFinished(() => chmod.mockRestore());
     const r = await restoreSnapshot(store, snap.snapshotId, { dataDir: dst, closeDb, exit });
     expect(r.files).toBe(2);
     expect(treeHashes(dst)).toEqual(treeHashes(srcDir));
     expect(fs.readFileSync(path.join(dst, 'mail.key'), 'utf8')).toBe('k'.repeat(64) + '\n');
     // The key seals every stored mail credential; loadMailCrypto creates it
     // 0600 and a restore must not hand it back more widely readable.
-    expect(fs.statSync(path.join(dst, 'mail.key')).mode & 0o777).toBe(0o600);
+    const keyPath = path.join(dst, 'mail.key');
+    expect(chmod).toHaveBeenCalledWith(keyPath, 0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(keyPath).mode & 0o777).toBe(0o600);
     expect(fs.existsSync(path.join(dst, 'app.db.restored'))).toBe(true);
     expect(fs.readFileSync(path.join(dst, 'app.db'), 'utf8')).toBe('fresh-db'); // untouched until finish
     expect(closeDb).not.toHaveBeenCalled(); expect(exit).not.toHaveBeenCalled();

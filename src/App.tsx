@@ -15,6 +15,7 @@ import { MailPage } from './pages/mail/MailPage';
 import { ProjectNotes } from './pages/project/ProjectNotes';
 import { ProjectTime } from './pages/project/ProjectTime';
 import { ProjectBilling } from './pages/project/ProjectBilling';
+import { ProjectPurchaseOrders } from './pages/project/ProjectPurchaseOrders';
 import { ProjectIssues } from './pages/project/ProjectIssues';
 import { ProjectRfis } from './pages/project/ProjectRfis';
 import { ProjectDailyReports } from './pages/project/ProjectDailyReports';
@@ -160,6 +161,7 @@ const router = createBrowserRouter([
             { path: 'daily-reports', element: <ProjectDailyReports /> },
             { path: 'mail', element: <ProjectMail /> },
             { path: 'billing', element: <ProjectBilling /> },
+            { path: 'purchase-orders', element: <ProjectPurchaseOrders /> },
             { path: 'settings', element: <ProjectSettings /> },
             { path: 'page/:pageId', element: <CanvasView /> },
           ],

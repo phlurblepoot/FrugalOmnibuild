@@ -298,6 +298,25 @@ describe('FilePickerModal — Upload tab', () => {
 // For a record that doesn't exist yet (a payment being recorded): the Upload
 // tab hands the chosen files back unstored and the caller files them later.
 describe('FilePickerModal — onPickFiles (staged uploads)', () => {
+  it('offers scanning only for PDF uploads and returns to the same picker on cancellation', async () => {
+    const close = vi.fn(), pick = vi.fn();
+    const { rerender } = render(
+      <FilePickerModal open onClose={close} onPickFiles={pick} accept="image"
+        upload={uploadCfg} defaultTab="upload" />
+    );
+    expect(screen.queryByRole('button', { name: 'Scan PDF' })).toBeNull();
+    rerender(
+      <FilePickerModal open onClose={close} onPickFiles={pick} accept="image-pdf"
+        upload={{ kind: 'payment-attachment', projectId: 'p1' }} defaultTab="upload" />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Scan PDF' }));
+    expect(screen.getByTestId('scan-camera')).toHaveAttribute('capture', 'environment');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByTestId('picker-upload-input')).toBeInTheDocument();
+    expect(pick).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it('hands back the chosen files without storing them, and closes', async () => {
     const onPickFiles = vi.fn();
     const onPick = vi.fn();

@@ -1,6 +1,7 @@
 // server/issueStore.ts
 import type Database from 'better-sqlite3';
 import crypto from 'crypto';
+import { isIssueType } from '../shared/issueTypes';
 import {
   type PdfAttachmentTable, listPdfAttachments, addPdfAttachment, updatePdfAttachment, removePdfAttachment,
 } from './pdfAttachments';
@@ -15,7 +16,26 @@ function requireProject(db: Database.Database, projectId: string): void {
   if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId)) throw new NotFoundError('Project not found');
 }
 
-interface IssueInput { title?: string; description?: string; status?: string; }
+interface IssueInput {
+  title?: string; description?: string; status?: string;
+  issueType?: string; occurredOn?: string | null; location?: string | null;
+}
+
+// A client that predates these fields must leave existing details intact.
+function issueDetails(input: IssueInput, current: IssueInput = {}) {
+  const issueType = input.issueType === undefined ? current.issueType ?? 'general' : input.issueType;
+  if (!isIssueType(issueType)) throw new ValidationError('Choose a valid issue type');
+  const day = input.occurredOn === undefined ? current.occurredOn : input.occurredOn;
+  if (day != null && day !== '' && (typeof day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(day)
+    || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day)) {
+    throw new ValidationError('Choose a valid incident date');
+  }
+  const location = input.location === undefined ? current.location : input.location;
+  if (location != null && (typeof location !== 'string' || location.length > 200)) {
+    throw new ValidationError('Location must be at most 200 characters');
+  }
+  return { issueType, occurredOn: day || null, location: location?.trim() || null };
+}
 
 function photoCount(db: Database.Database, issueId: string): number {
   return (db.prepare('SELECT COUNT(*) c FROM issue_photos WHERE issueId = ?').get(issueId) as any).c;
@@ -46,8 +66,9 @@ export function createIssue(db: Database.Database, projectId: string, input: Iss
     const max = (db.prepare('SELECT COALESCE(MAX(number), 0) m FROM issues WHERE projectId = ?').get(projectId) as any).m;
     number = max + 1;
     const now = Date.now();
-    db.prepare('INSERT INTO issues (id, projectId, number, title, description, status, version, sentAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)')
-      .run(id, projectId, number, input.title!.trim(), input.description ?? null, input.status ?? 'open', now, now);
+    const { issueType, occurredOn, location } = issueDetails(input);
+    db.prepare('INSERT INTO issues (id, projectId, number, title, description, status, version, sentAt, createdAt, updatedAt, issueType, occurredOn, location) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, ?, ?, ?, ?, ?)')
+      .run(id, projectId, number, input.title!.trim(), input.description ?? null, input.status ?? 'open', now, now, issueType, occurredOn, location);
   });
   tx();
   return { id, number };
@@ -58,12 +79,13 @@ export function saveIssue(db: Database.Database, id: string, input: IssueInput &
   if (!Number.isInteger(input.version) || (input.version as number) < 1) throw new ValidationError('Missing or invalid version — reload the issue');
   let newVersion = 0;
   const tx = db.transaction(() => {
-    const row = db.prepare('SELECT version FROM issues WHERE id = ?').get(id) as { version: number } | undefined;
+    const row = db.prepare('SELECT version, issueType, occurredOn, location FROM issues WHERE id = ?').get(id) as (IssueInput & { version: number }) | undefined;
     if (!row) throw new NotFoundError('Issue not found');
     if (row.version !== input.version) throw new ConflictError(`Issue changed since it was loaded (server v${row.version}, payload v${input.version})`);
     newVersion = row.version + 1;
-    db.prepare('UPDATE issues SET title = ?, description = ?, version = ?, updatedAt = ? WHERE id = ?')
-      .run(input.title!.trim(), input.description ?? null, newVersion, Date.now(), id);
+    const { issueType, occurredOn, location } = issueDetails(input, row);
+    db.prepare('UPDATE issues SET title = ?, description = ?, version = ?, updatedAt = ?, issueType = ?, occurredOn = ?, location = ? WHERE id = ?')
+      .run(input.title!.trim(), input.description ?? null, newVersion, Date.now(), issueType, occurredOn, location, id);
   });
   tx();
   return { version: newVersion };

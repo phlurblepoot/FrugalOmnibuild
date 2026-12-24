@@ -12,7 +12,7 @@ import { resolveChain, type ItemType } from './links';
 // Verified locations: proposalStore.ts:126/311, billingStore.ts:64/199/263/339,
 // issueStore.ts (getIssue, markIssueSent:112), rfiStore.ts, dailyReportStore.ts:39.
 
-export const ADMIN_ITEM_TYPES: ItemType[] = ['proposal', 'invoice', 'changeOrder', 'lienRelease', 'payApp'];
+export const ADMIN_ITEM_TYPES: ItemType[] = ['proposal', 'invoice', 'changeOrder', 'lienRelease', 'purchaseOrder', 'payApp'];
 
 export interface SendEffectsInput { itemType: ItemType; itemId: string; userId: string; role: string; to: string; cc?: string; threadKey: string; subject?: string }
 export interface SendEffectsResult { applied: boolean; skipped?: 'role' | 'noop' | 'missing'; broadcast?: { type: EntityType; id: string; projectId?: string; version?: number } }
@@ -67,6 +67,12 @@ export function applySendEffects(db: Database.Database, i: SendEffectsInput): Se
     }
     case 'punch': {
       logActivity(db, { projectId: i.itemId, userId: i.userId, type: 'punch_sent', message: `Punch list report emailed to ${i.to}` });
+      return { applied: true };
+    }
+    case 'purchaseOrder': {
+      const { projectId } = resolveChain(db, 'purchaseOrder', i.itemId);
+      if (!projectId) return { applied: false, skipped: 'missing' };
+      logActivity(db, { projectId, userId: i.userId, type: 'purchase_order_sent', message: 'Purchase order emailed' });
       return { applied: true };
     }
     case 'payApp': {

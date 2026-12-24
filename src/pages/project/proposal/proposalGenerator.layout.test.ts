@@ -152,6 +152,29 @@ describe('proposal layout', () => {
     expect(sections.grandTotal).toBeUndefined();
   });
 
+  it('shows the individual alternates without a zero grand total or empty pricing heading', async () => {
+    const { sections, pdfBytes } = await generateProposalPdf(input(base({ lines: [
+      line({ id: 'a', kind: 'takeoff', takeoffId: 't', description: 'Option A', isAlternate: true, amountCents: 58000 }),
+      line({ id: 'b', description: 'Option B', isAlternate: true, amountCents: 4200 }),
+    ] })));
+    expect(sections.grandTotal).toBeUndefined();
+    const text = [...textByPage(pdfBytes).values()].flat();
+    expect(text).not.toContain('TOTAL PROPOSAL VALUE');
+    expect(text).not.toContain('PRICING');
+    expect(text).not.toContain('$0.00');
+    expect(text).toEqual(expect.arrayContaining(['Option A', 'Option B', '$580.00', '$42.00']));
+  });
+
+  it('keeps the base total on mixed proposals even for a zero-priced base bid', async () => {
+    const { sections, pdfBytes } = await generateProposalPdf(input(base({ lines: [
+      line({ id: 'base', amountCents: 0 }),
+      line({ id: 'option', isAlternate: true, amountCents: 50000 }),
+    ] })));
+    expect(sections.grandTotal).toBe(1);
+    const cover = textByPage(pdfBytes).get(1)!;
+    expect(cover[cover.indexOf('TOTAL PROPOSAL VALUE') + 1]).toBe('$0.00');
+  });
+
   it('alternates flow on under a divider, not onto a page of their own', async () => {
     const p = base({ lines: [line({ id: 'a' }), line({ id: 'b', isAlternate: true })] });
     const plain = await generateProposalPdf(input(p));

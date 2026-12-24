@@ -244,7 +244,8 @@ export function saveProject(
   db: Database.Database,
   id: string,
   payload: any,
-  dataDir?: string
+  dataDir?: string,
+  options: { preserveAiaSettings?: boolean } = {}
 ): { version: number } {
   validate(payload, id);
   if (!Number.isInteger(payload.version) || payload.version < 1) {
@@ -252,15 +253,20 @@ export function saveProject(
   }
   let newVersion = 0;
   const tx = db.transaction(() => {
-    const row = db.prepare('SELECT version FROM projects WHERE id = ?').get(id) as
-      | { version: number }
+    const row = db.prepare('SELECT version, meta FROM projects WHERE id = ?').get(id) as
+      | { version: number; meta: string | null }
       | undefined;
     if (!row) throw new ValidationError('Project not found');
     if (row.version !== payload.version) {
       throw new ConflictError(`Project changed since it was loaded (server v${row.version}, payload v${payload.version})`);
     }
     newVersion = row.version + 1;
-    decomposeProject(db, payload, newVersion);
+    // A measurement ack can advance the canvas version without refreshing
+    // billing metadata. Only the dedicated settings endpoint owns this field.
+    const next = options.preserveAiaSettings
+      ? { ...payload, aiaSettings: parse(row.meta)?.aiaSettings }
+      : payload;
+    decomposeProject(db, next, newVersion);
   });
   tx();
   return { version: newVersion };
@@ -361,6 +367,7 @@ const PROJECT_DATA_QUERIES: [string, string][] = [
   ['payments', `SELECT COUNT(*) AS c FROM payments WHERE ${PROJECT_PAYMENTS.replace(/\?/g, '@id')}`],
   ['changeOrders', 'SELECT COUNT(*) AS c FROM change_orders WHERE projectId = @id'],
   ['lienReleases', 'SELECT COUNT(*) AS c FROM lien_releases WHERE projectId = @id'],
+  ['purchaseOrders', 'SELECT COUNT(*) AS c FROM purchase_orders WHERE projectId = @id'],
   ['payApps', 'SELECT COUNT(*) AS c FROM aia_pay_apps WHERE projectId = @id'],
   ['sovLines', 'SELECT COUNT(*) AS c FROM aia_sov_lines WHERE projectId = @id'],
   ['rfis', 'SELECT COUNT(*) AS c FROM rfis WHERE projectId = @id'],
@@ -386,7 +393,7 @@ export function projectDataSummary(db: Database.Database, id: string): { hasData
 
 // Kinds only admins see elsewhere (billing, proposals, everyone's time) —
 // someone else is told they exist, not how many of each.
-const ADMIN_ONLY_DATA_KINDS = ['proposals', 'invoices', 'payments', 'changeOrders', 'lienReleases', 'payApps', 'sovLines', 'timeEntries'];
+const ADMIN_ONLY_DATA_KINDS = ['proposals', 'invoices', 'payments', 'changeOrders', 'lienReleases', 'purchaseOrders', 'payApps', 'sovLines', 'timeEntries'];
 
 export function visibleDataSummary(summary: ProjectDataSummary, isAdmin: boolean): ProjectDataSummary {
   if (isAdmin) return summary;
@@ -431,6 +438,7 @@ export function deleteProject(db: Database.Database, dataDir: string, id: string
     db.prepare('DELETE FROM change_order_attachments WHERE changeOrderId IN (SELECT id FROM change_orders WHERE projectId = ?)').run(id);
     db.prepare('DELETE FROM change_orders WHERE projectId = ?').run(id);
     db.prepare('DELETE FROM lien_releases WHERE projectId = ?').run(id);
+    db.prepare('DELETE FROM purchase_orders WHERE projectId = ?').run(id);
     // Issue rows (Phase 4b) — photos and attachments link to issues, delete them first.
     db.prepare('DELETE FROM issue_photos WHERE issueId IN (SELECT id FROM issues WHERE projectId = ?)').run(id);
     db.prepare('DELETE FROM issue_attachments WHERE issueId IN (SELECT id FROM issues WHERE projectId = ?)').run(id);

@@ -88,9 +88,31 @@ it('effectiveSheetId prefers sheetId, then page number, then id', () => {
   expect(effectiveSheetId(page({ id: 'x', pageNumber: '' }))).toBe('id:x');
 });
 
+it('a missing date cannot reverse two dated sets or change the as-of selection', () => {
+  const april = { id: 'apr', date: '2026-04-01', createdAt: 1 };
+  const march = { id: 'mar', date: '2026-03-01', createdAt: 3 };
+  const unknown = { id: 'unknown', createdAt: 4 };
+  for (const order of [[april, unknown, march], [march, april, unknown], [unknown, april, march]]) {
+    const project = proj(order.map(s => page({ id: s.id, planSetId: s.id, sheetId: 'X' })), order);
+    expect([...computeRevisionModel(project, '').currentPageIds]).toEqual(['apr']);
+    expect([...computeRevisionModel(project, 'mar').currentPageIds]).toEqual(['mar']);
+  }
+});
+
 describe('moveToSheet', () => {
   let n = 0;
   const newId = () => `new${++n}`;
+
+  it('keeps earlier same-set measurements and agrees with the preview in both directions', () => {
+    const a = page({ id: 'a', sheetId: 'A', planSetId: 's1', measurements: [{ id: 'keep' } as any] });
+    const b = page({ id: 'b', sheetId: 'B', planSetId: 's1', measurements: [{ id: 'other' } as any] });
+    const project = proj([a, b], sets);
+    expect(wouldBeNewestIn(project, 'a', 'B')).toBe(false);
+    expect(wouldBeNewestIn(project, 'b', 'A')).toBe(true);
+    const out = moveToSheet(project, 'a', 'B', newId, { replaceTakeoffs: true });
+    expect(computeRevisionModel(out, '').status('a')).toBe('superseded');
+    expect(out.pages[0].measurements[0].id).toBe('keep');
+  });
 
   it('splits a wrongly matched page into its own sheet, keeping its takeoffs', () => {
     const a1 = page({ id: 'a1', sheetId: 'A', pageNumber: 'A-101', planSetId: 's1' });

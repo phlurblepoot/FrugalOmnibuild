@@ -5,7 +5,7 @@ import path from 'path';
 import { openDb } from './db';
 import { runMigrations } from './migrations';
 import { migrations } from './migrationList';
-import { getDataUrlString } from './files';
+import { getDataUrlString, putBuffer } from './files';
 import { readFileContent } from './fileStore';
 import { loadMailCrypto } from './mail/crypto';
 
@@ -16,6 +16,27 @@ const tableNames = (db: any): string[] =>
 
 const columnNames = (db: any, table: string): string[] =>
   db.prepare(`PRAGMA table_info(${table})`).all().map((r: any) => r.name);
+
+it('upgrades existing issues and documents when adding purchasing and sender defaults', () => {
+  const dir = tmpDir();
+  const db = openDb(':memory:');
+  try {
+    runMigrations(db, dir, migrations.filter(m => m.version <= 50));
+    db.prepare("INSERT INTO issues (id, projectId, number, title, createdAt) VALUES ('i1', 'p1', 1, 'Old issue', 100)").run();
+    putBuffer(db, dir, 'doc1', Buffer.from('old document'), 'application/pdf');
+    runMigrations(db, dir, migrations);
+    runMigrations(db, dir, migrations);
+    expect(db.prepare('SELECT * FROM purchase_orders').all()).toEqual([]);
+    expect(db.prepare('SELECT * FROM issues WHERE id = ?').get('i1')).toMatchObject({
+      title: 'Old issue', issueType: 'general', occurredOn: null, location: null,
+    });
+    expect(db.prepare('SELECT headerEmail FROM files WHERE id = ?').get('doc1')).toEqual({ headerEmail: null });
+    expect(readFileContent(dir, 'doc1')!.toString()).toBe('old document');
+  } finally {
+    db.close();
+    fsSync.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe('migrations 1-3 on a fresh database', () => {
   it('creates legacy and new tables', () => {

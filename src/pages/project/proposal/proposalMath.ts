@@ -42,6 +42,7 @@ export function proposalTotals(lines: ProposalLine[]) {
   const sum = (xs: ProposalLine[]) => xs.reduce((s, l) => s + l.amountCents, 0);
   return {
     totalCents: sum(base), alternateCents: sum(alt),
+    alternatesOnly: alt.length > 0 && base.length === 0,
     takeoffLines: base.filter(l => l.kind === 'takeoff'), manualLines: base.filter(l => l.kind === 'manual'),
     altTakeoff: alt.filter(l => l.kind === 'takeoff'), altManual: alt.filter(l => l.kind === 'manual'),
   };

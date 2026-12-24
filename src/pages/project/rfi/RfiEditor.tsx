@@ -295,7 +295,7 @@ export const RfiEditor: React.FC<{
                 defaultSubject: `RFI RFI-${padded} — ${projectName}`,
                 defaultBody: `Hello,\n\nPlease find attached RFI-${padded}${rfi.title ? ' — ' + rfi.title : ''} for ${projectName}.\n\nPlease respond${rfi.responseNeededBy ? ` by ${rfi.responseNeededBy}` : ' at your earliest convenience'}.\n\nThank you.`,
                 headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-                defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+                defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
               },
               sendFn: async (fileId, req) => {
                 const result = await sendRfi(rfi.id, { ...itemSendPayload(req), fileId });

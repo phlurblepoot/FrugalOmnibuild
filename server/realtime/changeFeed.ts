@@ -10,7 +10,7 @@ export type EntityType =
   | 'project' | 'task' | 'issue' | 'rfi' | 'dailyReport' | 'dailyReportCrew' | 'punch'
   | 'invoice' | 'changeOrder' | 'lienRelease' | 'payment' | 'aiaSov' | 'aiaPayApp'
   | 'file' | 'note' | 'customer' | 'user' | 'timeEntry' | 'template' | 'proposal'
-  | 'mailThread' | 'mailAccount' | 'backupRun';
+  | 'mailThread' | 'mailAccount' | 'backupRun' | 'purchaseOrder';
 
 export interface EntityChangedEvent {
   type: EntityType;

@@ -199,6 +199,22 @@ describe('syncChangeOrders', () => {
     expect(listSovLines(db, 'p1').length).toBe(1);
   });
 
+  it('updates the original approved line in place after a price change, including on a locked SOV', () => {
+    insertChangeOrder('co1', 'p1', '1', 'Door', 100, 'approved');
+    syncChangeOrders(db, 'p1');
+    const line = listSovLines(db, 'p1')[0];
+    createPayApp(db, 'p1', {});
+    db.prepare('UPDATE aia_pay_apps SET updatedAt = 1').run();
+    db.prepare("UPDATE change_orders SET amount = 321.45 WHERE id = 'co1'").run();
+    expect(syncChangeOrders(db, 'p1')).toEqual({ added: 0, updated: 1 });
+    expect(listSovLines(db, 'p1')).toEqual([{ ...line, version: 2, scheduledValueCents: 32145 }]);
+    expect(db.prepare('SELECT updatedAt FROM aia_pay_apps').pluck().get()).not.toBe(1);
+    expect(syncChangeOrders(db, 'p1')).toEqual({ added: 0, updated: 0 });
+    db.prepare("UPDATE change_orders SET amount = 0 WHERE id = 'co1'").run();
+    expect(syncChangeOrders(db, 'p1').updated).toBe(1);
+    expect(listSovLines(db, 'p1')[0]).toMatchObject({ id: line.id, version: 3, scheduledValueCents: 0 });
+  });
+
   it('appends a newly-approved change order on a later run', () => {
     insertChangeOrder('co1', 'p1', '1', 'First', 100.00, 'approved');
     expect(syncChangeOrders(db, 'p1').added).toBe(1);
@@ -230,8 +246,7 @@ describe('syncChangeOrders', () => {
     expect(list.find(l => l.changeOrderId === 'co2')!.description).toBe('Demo work'); // falls back to description
     expect(list.find(l => l.changeOrderId === 'co3')!.description).toBe('Untitled but blank'); // whitespace-only title also falls back
 
-    // Re-sync must not touch the already-mirrored line, even if the CO's
-    // title changes afterward (the exists-check skips it — same as before).
+    // Only the amount follows the linked change order.
     db.prepare('UPDATE change_orders SET title = ? WHERE id = ?').run('Renamed after sync', 'co1');
     syncChangeOrders(db, 'p1');
     expect(listSovLines(db, 'p1').find(l => l.changeOrderId === 'co1')!.description).toBe('Kitchen electrical add');

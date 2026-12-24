@@ -31,7 +31,7 @@ const proposal = {
 
 const storedDoc = (over: Partial<GeneratedDoc> = {}): GeneratedDoc => ({
   id: 'f-existing', name: 'Proposal – Test.pdf', mime: 'application/pdf', size: 3,
-  createdAt: 5, versionNumber: 1, ...over,
+  createdAt: 5, versionNumber: 1, headerEmail: 'me@birchwood.test', ...over,
 });
 
 const saveProposal = vi.fn(async (_id: string, _input: ProposalSaveInput) => ({ version: 4, updatedAt: 500 }));
@@ -246,9 +246,10 @@ describe('ProposalEditor smoke', () => {
     const rendered = buildProposalPdf.mock.calls[0][0];
     expect(rendered.proposal.coverNotes).toBe('Ready to print');
     expect(rendered.includeHighlights).toBe(false);
-    expect(rendered.headerEmail).toBeUndefined();
+    expect(rendered.headerEmail).toBe('me@birchwood.test');
     expect(persistGeneratedDocument.mock.calls[0][1]).toMatchObject({
       projectId: 'proj1', kind: 'proposal', name: expectedFileName(),
+      headerEmail: 'me@birchwood.test',
       sourceType: 'proposal', sourceId: 'p1',
     });
     expect(await screen.findByText('PDF generated')).toBeInTheDocument();
@@ -421,14 +422,25 @@ describe('ProposalEditor smoke', () => {
     }
   });
 
-  it('stamps the from-address the sender picked onto that PDF', async () => {
+  it('defaults the letterhead and outbound account to the user and refreshes a previous sender’s document', async () => {
+    getDocumentBySource.mockImplementation(async () => storedDoc({ headerEmail: 'prior@example.com' }));
     const dialog = await openComposer();
-    fireEvent.change(within(dialog).getByLabelText('Document shows email:'), { target: { value: 'me@birchwood.test' } });
+    expect(within(dialog).getByLabelText('Document shows email:')).toHaveValue('me@birchwood.test');
+    expect(within(dialog).getByLabelText('From')).toHaveValue('a1');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(sendProposal).toHaveBeenCalled());
     expect(buildProposalPdf.mock.calls[0][0]).toMatchObject({ headerEmail: 'me@birchwood.test' });
-    expect(sendProposal.mock.calls[0][1]).toMatchObject({ fileId: 'f-generated' });
+    expect(sendProposal.mock.calls[0][1]).toMatchObject({ accountId: 'a1', fileId: 'f-generated', to: 'client@example.com' });
+  });
+
+  it('allows an explicit company letterhead without changing the sending mailbox', async () => {
+    const dialog = await openComposer();
+    fireEvent.change(within(dialog).getByLabelText('Document shows email:'), { target: { value: 'office@birchwood.test' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(sendProposal).toHaveBeenCalled());
+    expect(buildProposalPdf.mock.calls[0][0]).toMatchObject({ headerEmail: 'office@birchwood.test' });
+    expect(sendProposal.mock.calls[0][1]).toMatchObject({ accountId: 'a1', fileId: 'f-generated' });
   });
 
   it('a render that fails aborts the send instead of emailing the old PDF', async () => {

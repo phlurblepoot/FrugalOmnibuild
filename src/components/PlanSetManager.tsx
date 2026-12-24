@@ -62,6 +62,9 @@ export const PlanSetManager: React.FC<Props> = ({ project, selectedPlanSetId, on
         </div>
 
         <div className="p-4 overflow-y-auto space-y-2">
+          {sets.some(s => !s.date) && sets.some(s => s.date) && (
+            <p className="text-xs text-ink-soft">Dated sets take priority over undated sets. Add a date to place a set in revision order.</p>
+          )}
           {sets.length === 0 && (
             <p className="text-sm text-ink-soft p-4 text-center">No plan sets yet.</p>
           )}

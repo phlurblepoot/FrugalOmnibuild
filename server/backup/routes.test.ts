@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, onTestFinished, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
 import { openDb } from '../db';
 import { runMigrations } from '../migrations';
 import { migrations } from '../migrationList';
@@ -186,8 +186,12 @@ describe('setup mode + restore', () => {
     const { takeSnapshot } = await import('./snapshot');
     const snap = await takeSnapshot(srcDb, srcDir, new LocalStore(root), { trigger: 'manual', keep: 5, appVersion: '3.2.0', env: {} });
 
-    const closeDb = vi.fn(); const exit = vi.fn();
-    const a = mkApp({ closeDb, exit }, { id: 'admin-id-123', role: 'admin' });
+    // Windows needs app.db closed before the swap. Keep the fresh setup state
+    // available to the duplicate request after the simulated process exit.
+    const setupDb = new Database(db.serialize());
+    onTestFinished(() => { setupDb.close(); });
+    const closeDb = vi.fn(() => { db.close(); }); const exit = vi.fn();
+    const a = mkApp({ db: setupDb, closeDb, exit }, { id: 'admin-id-123', role: 'admin' });
     const sources = await request(a).get('/api/setup/restore/sources');
     expect(sources.body.local.map((s: any) => s.id)).toEqual([snap.snapshotId]);
     expect(sources.body.root).toBe(root);

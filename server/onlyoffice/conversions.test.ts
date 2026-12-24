@@ -167,6 +167,7 @@ describe('POST /api/onlyoffice/pay-app-pdf/:payAppId', () => {
   const workbook = (body = 'workbook v1') =>
     putBuffer(db, dataDir, `wb-${Math.random()}`, Buffer.from(body), XLSX, {
       kind: 'payapp-export', sourceType: 'payapp', sourceId: 'pa1', projectId: 'p1', customerId: 'c1', name: 'Pay App #3 — G702.xlsx',
+      headerEmail: 'estimator@example.com',
     });
 
   it('makes the workbook into a PDF of the pay app, en-US, as a new version each time', async () => {
@@ -177,6 +178,7 @@ describe('POST /api/onlyoffice/pay-app-pdf/:payAppId', () => {
     expect(r.body).toMatchObject({ name: 'Pay App #3 — G702.pdf', versionNumber: 1 });
     expect(getMeta(db, r.body.fileId)).toMatchObject({
       kind: 'payapp-pdf', sourceType: 'payapp', sourceId: 'pa1', projectId: 'p1', customerId: 'c1', mime: 'application/pdf',
+      headerEmail: 'estimator@example.com',
     });
     expect(readFileContent(dataDir, r.body.fileId)!.toString()).toBe('xlsx->pdf');
     expect(requests[0]).toMatchObject({ filetype: 'xlsx', outputtype: 'pdf', region: 'en-US' });

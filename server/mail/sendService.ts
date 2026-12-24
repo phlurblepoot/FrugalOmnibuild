@@ -1,5 +1,6 @@
 // server/mail/sendService.ts  (spec §4.5)
 import type { MailContext } from './context';
+import { isSendable, pickSendableAccount } from '../../shared/mailSender';
 import * as accounts from './accountStore';
 import { getMeta } from '../files';
 import { readFileContent } from '../fileStore';
@@ -77,12 +78,11 @@ export async function send(ctx: MailContext, user: { id: string; role: string },
   // account preferring the default one. Falling back to the default even when
   // it is auth_error/needs_review is what let the client and the server
   // disagree about who was sending.
-  const usable = (a: accounts.MailAccountRow) => a.status === 'ok' || a.status === 'syncing';
   const account = req.accountId
     ? accounts.getOwned(db, user.id, req.accountId)
-    : (() => { const ok = accounts.listAccounts(db, user.id).filter(usable); return ok.find(a => a.isDefault) ?? ok[0] ?? null; })();
+    : pickSendableAccount(accounts.listAccounts(db, user.id));
   if (!account) throw new MailSendError('No usable mail account — connect or activate one in Settings → Mail', 409);
-  if (!usable(account)) throw new MailSendError(`Mail account ${account.emailAddress} is ${account.status.replace('_', ' ')} — fix it in Settings → Mail`, 409);
+  if (!isSendable(account)) throw new MailSendError(`Mail account ${account.emailAddress} is ${account.status.replace('_', ' ')} — fix it in Settings → Mail`, 409);
   const provider = ctx.scheduler ? ctx.scheduler.getProvider(account.id) : ctx.providerFactory(account, accounts.readAuth(db, ctx.crypto, account.id)!);
 
   const resolved = resolveAttachments(ctx, req.attachments);

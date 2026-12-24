@@ -216,7 +216,7 @@ export const ChangeOrderEditor: React.FC<{
                 defaultSubject: `Change Order Request CO-${number} — ${projectName}`,
                 defaultBody: `Hello,\n\nPlease find attached Change Order Request CO-${number} for ${projectName}${description ? ', covering: ' + description : ''}.\n\nPlease review and approve at your convenience.\n\nThank you.`,
                 headerEmailOptions: emailDefaults.headerEmailOptions.length ? emailDefaults.headerEmailOptions : undefined,
-                defaultHeaderEmail: emailDefaults.companyEmail || undefined,
+                defaultHeaderEmail: emailDefaults.defaultHeaderEmail || undefined,
               },
               sendFn: async (fileId, req) => {
                 const result = await sendChangeOrder(co.id, { ...itemSendPayload(req), fileId });

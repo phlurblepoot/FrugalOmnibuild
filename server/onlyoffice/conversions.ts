@@ -107,6 +107,7 @@ export class Conversions {
       ...(workbook.projectId ? { projectId: workbook.projectId } : {}),
       ...(workbook.customerId ? { customerId: workbook.customerId } : {}),
       kind: target.kind, sourceType: target.sourceType, sourceId: target.sourceId,
+        headerEmail: workbook.headerEmail ?? undefined,
       name, ...(target.userId ? { createdBy: target.userId } : {}),
     });
     return { file: getMeta(this.deps.db, stored.id)!, changed: true };

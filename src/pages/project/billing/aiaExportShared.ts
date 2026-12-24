@@ -6,8 +6,10 @@
 import {
   AiaG702, AiaG703Row, AiaPayApp, AiaSettings, AiaSovLine,
   getAiaSettings, getFile, getProject, getSettings, getSov, resolveRetainageMode, lineTypeOf,
+  getDocumentBySource, makePayAppPdf, type GeneratedDoc,
 } from '../../../utils/store';
 import type { Project } from '../../../types';
+import { getDefaultSenderEmail } from '../../../utils/defaultSenderEmail';
 import type { AiaTemplateMapping } from './aiaExcel';
 
 export interface AiaExportEnv {
@@ -22,12 +24,26 @@ export interface AiaExportEnv {
   templateLoadFailed: boolean;
 }
 
+// Email may just have regenerated another user's workbook. If the optional
+// PDF is still attached, keep its contact in step. Deliberate PDF edits (for
+// example a signature) take precedence over an automatic regeneration.
+export async function syncPayAppPdfContact(
+  payAppId: string, pdf: GeneratedDoc | null, attachments: string[],
+): Promise<string[]> {
+  if (!pdf || pdf.versionOrigin === 'editor' || !attachments.includes(pdf.id)) return attachments;
+  const workbook = await getDocumentBySource({ sourceType: 'payapp', sourceId: payAppId, kind: 'payapp-export' });
+  if (!workbook?.headerEmail || workbook.headerEmail === pdf.headerEmail) return attachments;
+  const updated = await makePayAppPdf(payAppId);
+  return attachments.map(id => id === pdf.id ? updated.fileId : id);
+}
+
 export async function resolveAiaExportEnv(projectId: string): Promise<AiaExportEnv> {
-  const [project, settings, aiaSettings, sovLines] = await Promise.all([
+  const [project, settings, aiaSettings, sovLines, senderEmail] = await Promise.all([
     getProject(projectId),
     getSettings(),
     getAiaSettings(projectId),
     getSov(projectId),
+    getDefaultSenderEmail(),
   ]);
 
   // Resolve logo to a data URL the same way Invoice/Proposal exports do.
@@ -77,7 +93,7 @@ export async function resolveAiaExportEnv(projectId: string): Promise<AiaExportE
       name: settings.companyName || settings.appName,
       address: settings.companyAddress,
       phone: settings.companyPhone,
-      email: settings.companyEmail,
+      email: senderEmail || settings.companyEmail,
       logoDataUrl,
     },
     template,

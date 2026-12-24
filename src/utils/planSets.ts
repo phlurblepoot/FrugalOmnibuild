@@ -1,4 +1,6 @@
 import { Project, ProjectPage, PlanSet } from '../types';
+import { comparePlanSets } from '../../shared/planSetOrder';
+export { comparePlanSets };
 
 // Normalized sheet identity. Pages with the same (trimmed, lower-cased) page
 // number across different plan sets are treated as revisions of one sheet.
@@ -15,13 +17,6 @@ export const sheetKey = (page: ProjectPage): string | null => {
 export const effectiveSheetId = (p: ProjectPage): string =>
   p.sheetId || (p.pageNumber?.trim().toLowerCase() ? 'pn:' + p.pageNumber.trim().toLowerCase() : 'id:' + p.id);
 
-// Plan sets ordered oldest -> newest. Dates (ISO yyyy-mm-dd) sort
-// lexicographically; createdAt breaks ties or fills in for undated sets.
-export const comparePlanSets = (a: PlanSet, b: PlanSet): number => {
-  if (a.date && b.date && a.date !== b.date) return a.date < b.date ? -1 : 1;
-  return a.createdAt - b.createdAt;
-};
-
 export const orderedPlanSets = (project: Project | null): PlanSet[] =>
   [...(project?.planSets || [])].sort(comparePlanSets);
 
@@ -30,9 +25,9 @@ export const orderedPlanSets = (project: Project | null): PlanSet[] =>
 export const allowedPlanSets = (project: Project | null, selectedPlanSetId: string): PlanSet[] => {
   const all = project?.planSets || [];
   if (!selectedPlanSetId) return all;
-  const selected = all.find(ps => ps.id === selectedPlanSetId);
-  if (!selected) return all;
-  return all.filter(ps => comparePlanSets(ps, selected) <= 0);
+  const ordered = orderedPlanSets(project);
+  const index = ordered.findIndex(ps => ps.id === selectedPlanSetId);
+  return index < 0 ? all : ordered.slice(0, index + 1);
 };
 
 export type RevisionStatus = 'unique' | 'current' | 'superseded';
@@ -200,10 +195,8 @@ export function moveToSheet(
 
   // The target's current revision, before this page joins it.
   const source = targetPages[targetPages.length - 1];
-  const order = planSetIndex(project);
-  const rank = (p: ProjectPage) => (p.planSetId ? order.get(p.planSetId) ?? -1 : -1);
-  const becomesNewest = rank(page) >= rank(source);
-  const copy = opts.replaceTakeoffs && becomesNewest ? carryForwardFrom(source, newId) : null;
+  const copy = opts.replaceTakeoffs && wouldBeNewestIn(project, pageId, target)
+    ? carryForwardFrom(source, newId) : null;
 
   return {
     ...project,
@@ -223,10 +216,8 @@ export function moveToSheet(
 export function wouldBeNewestIn(project: Project, pageId: string, target: string): boolean {
   const page = project.pages.find(p => p.id === pageId);
   if (!page) return false;
-  const model = computeRevisionModel({ ...project, pages: project.pages.filter(p => p.id !== pageId) }, '');
-  const pages = model.revisionsBySheet.get(target) || [];
-  if (!pages.length) return true;
-  const order = planSetIndex(project);
-  const rank = (p: ProjectPage) => (p.planSetId ? order.get(p.planSetId) ?? -1 : -1);
-  return rank(page) >= rank(pages[pages.length - 1]);
+  // Simulate the move in place so same-set ties use the very same page
+  // order as the saved revision history. Never copy onto a read-only page.
+  const pages = project.pages.map(p => p.id === pageId ? { ...p, sheetId: target } : p);
+  return computeRevisionModel({ ...project, pages }, '').latestPageIdBySheet.get(target) === pageId;
 }

@@ -4,7 +4,7 @@ import { render, screen, act, waitFor as rtlWaitFor } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import React from 'react';
 
-const { fakeSocket, getIssues, getIssue, getDocumentsBySource } = vi.hoisted(() => {
+const { fakeSocket, getIssues, getIssue, createIssue, getDocumentsBySource } = vi.hoisted(() => {
   const handlers: Record<string, ((...a: any[]) => void)[]> = {};
   const fakeSocket = {
     handlers,
@@ -13,7 +13,7 @@ const { fakeSocket, getIssues, getIssue, getDocumentsBySource } = vi.hoisted(() 
     emit: vi.fn(),
     fire: (e: string, ...a: any[]) => (handlers[e] ?? []).forEach(cb => cb(...a)),
   };
-  return { fakeSocket, getIssues: vi.fn(), getIssue: vi.fn(), getDocumentsBySource: vi.fn() };
+  return { fakeSocket, getIssues: vi.fn(), getIssue: vi.fn(), createIssue: vi.fn(), getDocumentsBySource: vi.fn() };
 });
 vi.mock('../../context/CollaborationContext', () => ({
   useCollaboration: () => ({ socket: fakeSocket, sessions: [], mySessionId: 'sock-1' }),
@@ -23,7 +23,7 @@ vi.mock('../../context/CollaborationContext', () => ({
 vi.mock('../../hooks/useReplyFlags', () => ({ useReplyFlags: () => new Set<string>() }));
 vi.mock('../../utils/store', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  getIssues, getIssue, getDocumentsBySource,
+  getIssues, getIssue, createIssue, getDocumentsBySource,
   getDocumentTypes: vi.fn(async () => []),
   fetchFileBlob: vi.fn(async () => new Blob(['pdf'])),
 }));
@@ -72,6 +72,21 @@ describe('ProjectIssues live refresh', () => {
     getDocumentsBySource.mockReset();
     getDocumentsBySource.mockResolvedValue({});
     for (const k of Object.keys(fakeSocket.handlers)) delete fakeSocket.handlers[k];
+  });
+
+  it('filters by type and sends the selected category when recording a new issue', async () => {
+    getIssues.mockResolvedValue([listRow(), listRow({ id: 'i2', title: 'Rain delay', issueType: 'weather' })]);
+    createIssue.mockResolvedValue({ id: 'i3', number: 3 });
+    getIssue.mockResolvedValue(listRow({ id: 'i3', issueType: 'damage' }));
+    mount();
+    fireEvent.change(await screen.findByLabelText('Filter by issue type'), { target: { value: 'weather' } });
+    expect(screen.getByText('Rain delay')).toBeInTheDocument();
+    expect(screen.queryByText('Cracked stucco')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Issue type'), { target: { value: 'damage' } });
+    fireEvent.change(screen.getByLabelText('New issue'), { target: { value: 'Broken window' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add issue' }));
+    expect(createIssue).toHaveBeenCalledWith('p1', { title: 'Broken window', issueType: 'damage' });
+    await screen.findByTestId('editor');
   });
 
   it('refetches when a foreign issue event for this project arrives', async () => {
